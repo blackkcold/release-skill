@@ -31,9 +31,15 @@ notes_generate() { # notes_generate <tag> <bare> <previous-tag> -> path
     out="$(printf '%s' "$slug" | cut -d/ -f1)"
     local owner="${out}" repo="${slug#*/}"
 
-    if [ -f "CHANGELOG.md" ] && grep -q "^## \[$tag\]" CHANGELOG.md 2>/dev/null; then
+    if [ "$PROVIDER" = none ] && [ "$style" = auto ]; then style=simple; fi
+    if [ -f "CHANGELOG.md" ] && grep -Fq -- "## [$tag]" CHANGELOG.md 2>/dev/null; then
         local -a args
         args=(CHANGELOG.md "$tag" --owner "$owner" --repo "$repo")
+        if [ -n "$prev" ]; then
+            # 把调用方解析好的上一版 tag 传下去：脚本内部的 --match 'v[0-9]*'
+            # 会漏掉非 v 前缀的 tag。
+            args+=(--prev "$prev")
+        fi
         if [ "$style" != "auto" ]; then
             args+=(--style "$style")
         fi

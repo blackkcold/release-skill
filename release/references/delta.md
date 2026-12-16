@@ -20,13 +20,15 @@ bash scripts/seed-update-artifacts.sh --previous v1.3.2
 
 Resolution order:
 
-1. `update_previous_dir` / `release/<previous>/` already has a matching artifact → `STAGED_FROM=local`
+1. `update_previous_dir` / `release/<previous>/` has matching artifacts and every matching package verifies → `STAGED_FROM=local`
 2. `--source-dir` (main checkout or another worktree) → copy
 3. GitHub Release assets of the previous tag → `gh release download`
 
 Outputs: `PREV_TAG`, `REPO`, `TARGET_DIR`, `STAGED_FROM`, `STAGED_FILES`, `DELTA_READY`.
 
-If the publisher shipped `<artifact>.sha256`, the checksum is verified. A truncated download is deleted and treated as unavailable.
+Require the publisher's `<artifact>.sha256` for each previous package. Skip external candidates without the sidecar before copying or downloading. Verify each staged pair before publishing it. A matching checksum detects changed bytes; it does not establish trust in the publisher.
+
+An empty target and a failed check are different. If **any** matching target package or its sidecar is a symlink, missing its required checksum, unreadable or mismatched, stop with `DELTA_READY=false`, even in `auto` and even with a valid sibling. Preserve the directory; do not add, remove or replace packages to pass the check. On resume, recheck the existing target without downloading again before relying on a completed seed stage.
 
 ## Checking
 
@@ -36,7 +38,7 @@ bash scripts/check-update-delta.sh --version v1.4.0 --feed release/appcast/appca
 
 | Ecosystem | Evidence |
 |---|---|
-| Sparkle | `deltaFrom` in the feed, or `*.delta` in the archive |
+| Sparkle | The helper reports either signal. The local release requires both `deltaFrom` in the feed and a `*.delta` in the archive to claim a delta |
 | electron-builder | `*.blockmap` in the archive |
 | Other | the project command decides; the script only reports `DELTA_READY` |
 
@@ -46,11 +48,11 @@ bash scripts/check-update-delta.sh --version v1.4.0 --feed release/appcast/appca
 
 | `delta_strategy` | Behavior |
 |---|---|
-| `auto` | Try for a delta. A full package is allowed, but Gate 2 and the report must state the reason. |
-| `always` | No delta → stop before pushing the tag. |
-| `off` | Do not seed, generate or check. |
+| `auto` | If no matching package is present and no verified previous build is available, a full package is allowed. Explain missing inputs at Gate 1, confirm actions at Gate 2 and report the actual outcome. |
+| `always` | Local: no delta → stop before pushing the tag. For CI builds, require CI to enforce this before publication; verify remote assets afterwards. |
+| `off` | Skip seeding and delta checks. This does not disable the project's configured feed command. |
 
-Never silently downgrade. `auto` still prints `完整包（原因）` in the plan and `verify` reports it.
+Never silently downgrade. A full package is not a substitute for a missing or wrong-version feed. `ci_mode=ci` checks remote names and the presence of digests; it does not verify a feed signature or prove the contents match a local build.
 
 ## Assets
 
@@ -61,7 +63,7 @@ Never silently downgrade. `auto` still prints `完整包（原因）` in the pla
 - build artifacts in `update_archive_dir`
 - explicit `release_assets` globs
 
-Assets are uploaded with `gh release upload --clobber`; `verify` compares local sha256 with the GitHub asset digest when available.
+Check the full asset batch before uploading. A matching SHA-256 skips an existing name, a mismatch or unknown digest stops the upload. Upload only missing names. A presence-only check is not proof of content.
 
 ## Sparkle
 

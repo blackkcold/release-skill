@@ -8,6 +8,7 @@
   "release_title": "{name} {tag}",
   "summary": "Universal release automation",
   "build_command": "bash scripts/build-dist.sh",
+  "ci_mode": "ci",
   "docs": ["CHANGELOG.md", "README.md", "README.zh-CN.md"],
   "version_files": [
     "release/VERSION",

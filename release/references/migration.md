@@ -1,4 +1,14 @@
-# Migration: v4.2.0 → v4.3.0
+# Migration: v4.3.x → v4.4.0
+
+**Significant changes.** The CLI, file layout and schema version remain the same. Review existing overrides before running:
+
+1. Check who builds, signs and uploads. `ci_mode=auto` no longer infers CI ownership from a directory. For GitHub CI publishing on a tag push, configure `ci_mode=ci`, keep local tags, stop at `--through push_tag`, then resume after CI publishes. Do not start a competing release job.
+2. `pr_flow=auto` reads GitHub branch protection at execution. Use `always` for a known PR requirement. For non-GitHub Git remotes, verify policy before explicitly selecting `never`.
+3. `tag_strategy=local` is unchanged. Choose `provider` only if GitHub may create the tag and you have permission. Check the actual event that triggers CI; a platform-created tag is not interchangeable with a signed or annotated tag.
+4. List all tracked version targets before the first push. Missing targets now stop the release. The previous package needs a matching `.sha256` sidecar. Release assets are not overwritten.
+5. Finish or reconcile older runs first. Old state without the required evidence cannot be resumed automatically. Confirm which actions already happened before approving `--restart`; it archives state, not releases. Rollback is preview-only.
+
+## Earlier migration: v4.2.0 → v4.3.0
 
 v4.3 keeps the v4.2 workflow and scripts, but separates core from adapters and moves configuration to XDG paths.
 

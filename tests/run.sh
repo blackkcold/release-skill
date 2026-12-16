@@ -139,7 +139,7 @@ test_config_priority() {
     assert_contains "$out" '"command": "echo project"' "project config wins"
     assert_contains "$out" '.release.json' "config source listed"
 
-    rm -f "$dir/.release.json"
+    mv "$dir/.release.json" "$dir.config/project.json"
     out="$(release "$dir" plan --json 2>/dev/null)"
     assert_contains "$out" '"command": "echo global"' "global config fallback"
 }
@@ -202,13 +202,13 @@ test_delta() {
     assert_contains "$out" '"delta_ready":true' "sparkle delta detected"
     assert_contains "$out" '"kind":"sparkle"' "sparkle kind"
 
-    rm -f "$dir/appcast.xml" "$dir/app.delta"
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/rs-delta.XXXXXX")"
     printf 'version: 1.1.0\n' > "$dir/latest.yml"
     touch "$dir/app.blockmap"
     out="$(bash "$SKILL/scripts/check-update-delta.sh" --version v1.1.0 --feed "$dir/latest.yml" --archive "$dir" --json)"
     assert_contains "$out" '"kind":"electron"' "electron blockmap detected"
 
-    rm -f "$dir/app.blockmap"
+    mv "$dir/app.blockmap" "$dir/app.blockmap.saved"
     out="$(bash "$SKILL/scripts/check-update-delta.sh" --version v1.1.0 --feed "$dir/latest.yml" --archive "$dir" --json)"
     assert_contains "$out" '"delta_ready":false' "no delta reported"
 }
@@ -245,12 +245,134 @@ test_gh_stub() {
 
     release "$dir" rollback --version v1.0.1 --yes > "$log" 2>&1
     rc=$?
-    if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -ne 20 ]; then
         tail -20 "$log"
     fi
-    assert_eq "$rc" "0" "rollback"
-    assert_no_file "$dir.gh/release-v1.0.1.json" "release deleted"
-    assert_eq "$(git --git-dir="$origin" tag --list v1.0.1)" "" "tag deleted"
+    assert_eq "$rc" "20" "destructive rollback refused"
+    assert_file "$dir.gh/release-v1.0.1.json" "release preserved"
+    assert_eq "$(git --git-dir="$origin" tag --list v1.0.1)" "v1.0.1" "tag preserved"
+}
+
+test_provider_tag() {
+    local dir origin rc
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    mkdir -p "$dir/.github/workflows"
+    printf 'name: lint\n' > "$dir/.github/workflows/lint.yml"
+    commit_all "$dir" "fix: lint"
+    origin="$dir-origin.git"
+    git init -q --bare "$origin"
+    git -C "$dir" remote add origin "$origin"
+    write_config "$dir" '{"provider":"github","repo":"test/repo","tag_strategy":"provider","ci_mode":"auto","pr_flow":"never","update_feed":"none","build_command":"mkdir dist && echo ok > dist/out.zip","release_assets":"dist/out.zip","ignore_dirty":[".release.json","dist/"]}'
+    release "$dir" run --yes > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -20 "$dir.log"; fi
+    assert_eq "$rc" "0" "provider creates tag at synchronized commit"
+    assert_file "$dir/dist/out.zip" "a lint workflow does not own the build"
+    assert_eq "$(git -C "$dir" tag --list v1.0.1)" "" "no local tag required"
+    assert_eq "$(git --git-dir="$origin" rev-parse refs/tags/v1.0.1)" "$(git -C "$dir" rev-parse HEAD)" "remote tag points at release commit"
+    printf 'later\n' >> "$dir/README.md"
+    commit_all "$dir" "docs: after release"
+    release "$dir" verify --version v1.0.1 > "$dir.log" 2>&1
+    assert_eq "$?" "0" "later HEAD does not invalidate a recorded release"
+    assert_contains "$(release "$dir" plan --json 2>/dev/null)" '"tag": "v1.0.2"' "remote-only previous release advances version"
+}
+
+test_protected_release() {
+    local dir origin rc tag
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    printf '1.0.0\n' > "$dir/VERSION"
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    printf 'fix\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: change"
+    origin="$dir-origin.git"
+    git init -q --bare "$origin"
+    git -C "$dir" remote add origin "$origin"
+    git -C "$dir" push -q origin main
+    mkdir "$dir.gh"
+    touch "$dir.gh/protected"
+    write_config "$dir" '{"provider":"github","repo":"test/repo","version_files":["VERSION"],"update_feed":"none","build_command":"mkdir dist && cp VERSION dist/app.zip","release_assets":"dist/app.zip","ignore_dirty":[".release.json","dist/"]}'
+    release "$dir" run --yes --through pr > "$dir.log" 2>&1
+    assert_eq "$?" "0" "protected branch opens PR without a workflows directory"
+    assert_eq "$(git --git-dir="$origin" show refs/heads/release/1.0.1:VERSION)" "1.0.1" "first push includes the new version"
+    assert_eq "$(git --git-dir="$origin" show refs/heads/main:VERSION)" "1.0.0" "no direct push to protected target"
+    release "$dir" resume --yes >> "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "resume from release branch and squash"
+    tag="$(git --git-dir="$origin" rev-parse 'refs/tags/v1.0.1^{commit}')"
+    assert_eq "$tag" "$(git --git-dir="$origin" rev-parse refs/heads/main)" "tag targets merged commit"
+    assert_eq "$(git -C "$dir" rev-parse "$tag^{tree}")" "$(git -C "$dir" rev-parse 'release/1.0.1^{tree}')" "built and published trees agree"
+    assert_eq "$(git -C "$dir" symbolic-ref --short HEAD)" "main" "returns to release target"
+}
+
+test_delivery_guards() {
+    local dir rc
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    printf 'more\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: change"
+    write_config "$dir" '{"provider":"none","pr_flow":"never","version_files":["missing:version"]}'
+    release "$dir" run --yes --through commit > "$dir.log" 2>&1
+    rc=$?
+    assert_eq "$rc" "10" "missing declared version input stops before commit"
+    assert_eq "$(git -C "$dir" rev-list --count v1.0.0..HEAD)" "1" "no partial release commit"
+    assert_eq "$(git -C "$dir" diff --name-only)" "" "failed version preflight leaves changelog intact"
+
+    write_config "$dir" '{"provider":"none","pr_flow":"never","update_feed":"none"}'
+    release "$dir" resume --yes --through docs >> "$dir.log" 2>&1
+    assert_eq "$?" "0" "resume after correcting missing input"
+    git -C "$dir" commit -qm "fix: concurrent commit" --allow-empty
+    release "$dir" resume --yes --through commit >> "$dir.log" 2>&1
+    assert_eq "$?" "11" "prepared documents cannot be committed on a different HEAD"
+    assert_eq "$(git -C "$dir" diff --name-only)" "CHANGELOG.md" "prepared documents preserved"
+
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    printf 'more\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: change"
+    write_config "$dir" '{"provider":"github","repo":"test/repo","pr_flow":"never","update_feed":"none","build_command":"mkdir dist && echo ok > dist/out.zip","release_assets":"dist/out.zip","ignore_dirty":[".release.json","dist/"]}'
+    git init -q --bare "$dir-origin.git"
+    git -C "$dir" remote add origin "$dir-origin.git"
+    release "$dir" run --yes --through delta > "$dir.log" 2>&1
+    assert_eq "$?" "0" "stop after preparing assets"
+    printf 'tampered\n' >> "$dir/dist/out.zip"
+    release "$dir" resume --yes > "$dir.log" 2>&1
+    rc=$?
+    assert_eq "$rc" "11" "resume rejects changed build output"
+    assert_eq "$(git --git-dir="$dir-origin.git" show-ref)" "" "no refs pushed after drift"
+}
+
+test_ci_delivery() {
+    local dir origin rc
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    printf 'change\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: ci release"
+    origin="$dir-origin.git"
+    git init -q --bare "$origin"
+    git -C "$dir" remote add origin "$origin"
+    write_config "$dir" '{"provider":"github","repo":"test/repo","pr_flow":"never","ci_mode":"ci","build_command":"false","update_feed":"none","release_assets":"dist/*.zip"}'
+    release "$dir" run --yes > "$dir.log" 2>&1
+    assert_eq "$?" "14" "wait for CI to create the Release"
+    assert_no_file "$dir.gh/release-v1.0.1.json" "no competing publication"
+    assert_eq "$(git --git-dir="$origin" tag --list v1.0.1)" "v1.0.1" "tag is available for CI"
+    printf '{"tagName":"v1.0.1","name":"CI placeholder","body":"pending","isDraft":false,"isPrerelease":false,"assets":[{"name":"app.zip","state":"uploaded","digest":"sha256:%064d"}]}\n' 1 > "$dir.gh/release-v1.0.1.json"
+    release "$dir" resume --yes --update >> "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -20 "$dir.log"; fi
+    assert_eq "$rc" "0" "CI evidence is checked without a local build"
+    assert_eq "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["name"])' "$dir.gh/release-v1.0.1.json")" "v1.0.1" "approved update replaces CI placeholder"
 }
 
 test_notes_json() {
@@ -273,7 +395,7 @@ test_doctor_plain() {
     assert_eq "$rc" "0" "doctor passes on a plain repo"
 }
 
-TESTS="test_shell_syntax test_help test_version_sync test_validate_version test_detect_project test_plan_single test_plan_dual test_config_priority test_run_none test_run_resume test_delta test_gh_stub test_notes_json test_doctor_plain"
+TESTS="test_shell_syntax test_help test_version_sync test_validate_version test_detect_project test_plan_single test_plan_dual test_config_priority test_run_none test_run_resume test_delta test_gh_stub test_provider_tag test_protected_release test_delivery_guards test_ci_delivery test_notes_json test_doctor_plain"
 
 for test_name in $TESTS; do
     printf '\n▶ %s\n' "$test_name"

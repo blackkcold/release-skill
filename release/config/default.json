@@ -3,6 +3,7 @@
   "provider": "auto",
   "repo": "",
   "tag_prefix": "v",
+  "tag_strategy": "local",
   "branch_model": "auto",
   "stable_branch": "main",
   "dev_branch": "develop",
