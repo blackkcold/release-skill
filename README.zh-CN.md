@@ -6,11 +6,11 @@
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
-[![Version](https://img.shields.io/badge/version-4.4.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.4.1-blue)](CHANGELOG.md)
 
 面向 AI 编码 Agent 的通用发版技能。按项目约定分析变更、更新版本和 CHANGELOG、提交、构建、生成自更新包、打标签、发布及验证。
 
-**v4.4.0 本版有较大变更。** 升级前请核对 [CI 职责、标签创建方式和旧版续跑限制](release/references/migration.md)。
+**v4.4 系列有较大变更。** 升级前请核对 [CI 职责、标签创建方式和旧版续跑限制](release/references/migration.md)。
 
 兼容 OpenCode、Claude Code、Codex、Gemini CLI，以及任何能执行 shell 的 Agent。
 

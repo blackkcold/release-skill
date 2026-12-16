@@ -1,6 +1,6 @@
 {
   "name": "blackkcold-release-skill",
-  "version": "4.4.0",
+  "version": "4.4.1",
   "description": "Universal release automation for AI coding agents: versioning, CHANGELOG, build, delta updates, GitHub Releases, resume and verify.",
   "author": "blackkcold",
   "repository": "https://github.com/blackkcold/release-skill",

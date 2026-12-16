@@ -6,11 +6,11 @@
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
-[![Version](https://img.shields.io/badge/version-4.4.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.4.1-blue)](CHANGELOG.md)
 
 Universal release automation for AI coding agents. One workflow for versioning, CHANGELOG, commit, build, update feeds and deltas, tags, GitHub Release and verification.
 
-**v4.4.0 introduces significant changes.** Check [CI ownership, tag creation and resume compatibility](release/references/migration.md) before upgrading.
+**v4.4.0 introduced significant changes.** Check [CI ownership, tag creation and resume compatibility](release/references/migration.md) before upgrading.
 
 Works with OpenCode, Claude Code, Codex, Gemini CLI, and any agent that can run shell commands.
 
