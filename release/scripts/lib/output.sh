@@ -44,6 +44,10 @@ print_plan_human() {
     fi
     printf '  变更:     %s 提交 + %s 个未提交文件\n' "$P_COMMITS" "$dirty_count"
     printf '  构建:     %s\n' "${P_BUILD_CMD:-（无）}"
+    printf '  执行:     ci_mode=%s / pr_flow=%s / tag_strategy=%s\n' "$(cfg ci_mode local)" "$P_PR_FLOW" "$P_TAG_STRATEGY"
+    printf '  版本文件: %s\n' "$(cfg_list version_files | tr '\n' ' ')"
+    printf '  资产:     %s\n' "$(cfg release_assets '')"
+    printf '  范围:     through=%s / skip_build=%s / skip_release=%s / update=%s\n' "${THROUGH:-report}" "$SKIP_BUILD" "$SKIP_RELEASE" "$UPDATE"
     if [ "$P_FEED_KIND" = "none" ]; then
         printf '  更新包:   无（update_feed=none）\n'
     else
@@ -55,7 +59,7 @@ print_plan_human() {
     printf '  配置:     %s\n' "$(printf '%s' "$P_CONFIG_SOURCES" | tr '\n' ' ')"
     printf '  文档:     %s\n' "$(printf '%s' "$P_DOCS" | tr '\n' ' ')"
     if [ "$dirty_count" -gt 0 ]; then
-        printf '  待提交:\n'
+        printf '  已有改动（先单独处理，不并入发版提交）:\n'
         printf '%s\n' "$P_DIRTY_PATHS" | sed '/^$/d' | sed 's/^/    /'
     fi
     if [ -n "$P_FULL_REASON" ]; then

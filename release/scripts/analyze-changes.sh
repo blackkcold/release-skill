@@ -66,6 +66,7 @@ if [ ! -f "$SCRIPT_DIR/lib/config.sh" ]; then
     echo "❌ 缺少 lib/config.sh" >&2
     exit 10
 fi
+. "$SCRIPT_DIR/lib/common.sh"
 . "$SCRIPT_DIR/lib/config.sh"
 config_load "$(pwd -P)" || exit 10
 
@@ -140,6 +141,29 @@ latest_dev_tag() {
 STABLE_BASE="$(latest_stable_tag)"; [[ -n "$STABLE_BASE" ]] || STABLE_BASE="v0.0.0"
 DEV_BASE_TAG="$(latest_dev_tag)"
 
+# A provider-created tag need not exist in this checkout. Keep the tag for
+# version arithmetic, but bound git log/diff by the recorded ancestor commit.
+saved_tag="" saved_commit=""
+if [[ "$(cfg tag_strategy local)" == provider && -z "$BASE_ARG" ]]; then
+    . "$SCRIPT_DIR/lib/state.sh"
+    state_paths
+    if [[ -f "$STATE_FILE" && "$(state_read status)" == done &&
+          "$(state_read target)" == "$TARGET" && "$(state_read repoDir)" == "$(pwd -P)" &&
+          "$(state_read repo)" == "$(config_repo_slug)" ]]; then
+        candidate="$(state_read version)"
+        commit="$(state_read releaseCommit)"
+        prior="$STABLE_BASE"
+        [[ "$TARGET" != develop ]] || prior="$DEV_BASE_TAG"
+        if [[ -n "$commit" && "$candidate" == "$TAG_PREFIX"[0-9]* && "$candidate" != "$prior" ]] &&
+           git merge-base --is-ancestor "$commit" HEAD &&
+           { [[ -z "$prior" || "$prior" == v0.0.0 ]] || git merge-base --is-ancestor "refs/tags/$prior" "$commit"; }; then
+            saved_tag="$candidate"
+            saved_commit="$commit"
+            if [[ "$TARGET" == develop ]]; then DEV_BASE_TAG="$saved_tag"; else STABLE_BASE="$saved_tag"; fi
+        fi
+    fi
+fi
+
 # ── 分析基准（按目标分支选基线） ──
 CURRENT=""
 if [[ -n "$BASE_ARG" ]]; then
@@ -147,12 +171,15 @@ if [[ -n "$BASE_ARG" ]]; then
 elif [[ "$TARGET" == "develop" && -n "$DEV_BASE_TAG" ]]; then
     CURRENT="$DEV_BASE_TAG"
 else
-    CURRENT="$(latest_stable_tag)"
+    CURRENT="$STABLE_BASE"
 fi
 [[ -n "$CURRENT" ]] || CURRENT="v0.0.0"
 BASE="$CURRENT"
 
-if git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null 2>&1; then
+if [[ "$BASE" == "$saved_tag" && -n "$saved_commit" ]]; then
+    RANGE="$saved_commit..HEAD"
+    DIFF_BASE="$saved_commit"
+elif git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null 2>&1; then
     RANGE="$BASE..HEAD"
     DIFF_BASE="$BASE"
 else
@@ -246,8 +273,8 @@ while IFS= read -r line; do
     path="${line:3}"
     path="${path%\"}"; path="${path#\"}"
     path="${path##* -> }"
-    is_ignored "$path" && continue
     if [[ "$status" == "??" ]]; then
+        is_ignored "$path" && continue
         DIRTY_UNTRACKED=$((DIRTY_UNTRACKED + 1))
     else
         DIRTY_TRACKED=$((DIRTY_TRACKED + 1))
@@ -335,36 +362,30 @@ emit_sync_candidates() {
         return 0
     fi
 
-    local tmp
-    tmp="$(mktemp "${TMPDIR:-/tmp}/sync-candidates.XXXXXX")"
-    : > "$tmp"
-
-    while IFS=$'\x1f' read -r sha subject; do
-        [[ -z "$sha" ]] && continue
-        local type="other" breaking="false" experimental="false" devtags=""
-        if [[ "$subject" =~ ^[a-zA-Z]+(\([^\)]*\))?!:\  ]] || [[ "$subject" =~ ^[a-zA-Z]+(\([^\)]*\))?!:$ ]]; then
-            breaking="true"
-        elif [[ "$subject" =~ ^feat(\([^\)]*\))?:\  ]]; then
-            type="feat"
-        elif [[ "$subject" =~ ^fix(\([^\)]*\))?:\  ]]; then
-            type="fix"
-        elif [[ "$subject" =~ ^(docs|perf|refactor|chore|test|ci|build|release|security)(\([^\)]*\))?:\  ]]; then
-            type="${BASH_REMATCH[1]}"
-        fi
-        if commit_experimental "$sha" "$subject" ""; then experimental="true"; fi
-        devtags=$(git tag --contains "$sha" --list "${TAG_PREFIX}*${DEV_SUFFIX}.*" 2>/dev/null | paste -sd, - || true)
-        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${sha:0:8}" "$type" "$breaking" "$experimental" "$subject" "$devtags" >> "$tmp"
-    done < <(git log "$stable_ref..$dev_ref" --no-merges --format='%H%x1f%s' 2>/dev/null || true)
-
-    python3 - "$tmp" <<'PY'
+    {
+        git log "$stable_ref..$dev_ref" --no-merges --format='%H%x1f%s' 2>/dev/null || true
+    } | {
+        while IFS=$'\x1f' read -r sha subject; do
+            [[ -z "$sha" ]] && continue
+            type="other"; breaking="false"; experimental="false"; devtags=""
+            if [[ "$subject" =~ ^[a-zA-Z]+(\([^\)]*\))?!:\  ]] || [[ "$subject" =~ ^[a-zA-Z]+(\([^\)]*\))?!:$ ]]; then
+                breaking="true"
+            elif [[ "$subject" =~ ^feat(\([^\)]*\))?:\  ]]; then
+                type="feat"
+            elif [[ "$subject" =~ ^fix(\([^\)]*\))?:\  ]]; then
+                type="fix"
+            elif [[ "$subject" =~ ^(docs|perf|refactor|chore|test|ci|build|release|security)(\([^\)]*\))?:\  ]]; then
+                type="${BASH_REMATCH[1]}"
+            fi
+            if commit_experimental "$sha" "$subject" ""; then experimental="true"; fi
+            devtags=$(git tag --contains "$sha" --list "${TAG_PREFIX}*${DEV_SUFFIX}.*" 2>/dev/null | paste -sd, - || true)
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${sha:0:8}" "$type" "$breaking" "$experimental" "$subject" "$devtags"
+        done
+    } | python3 -c '
 import json, sys
 
 rows = []
-try:
-    fh = open(sys.argv[1])
-except OSError:
-    fh = []
-for raw in fh:
+for raw in sys.stdin:
     parts = raw.rstrip("\n").split("\t")
     if len(parts) < 6:
         continue
@@ -391,8 +412,7 @@ for raw in fh:
         "reason": reason,
     })
 print(json.dumps(rows, ensure_ascii=False, indent=2))
-PY
-    rm -f "$tmp"
+'
 }
 
 if [[ "$SYNC_MODE" == "true" ]]; then

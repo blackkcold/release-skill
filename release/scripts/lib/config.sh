@@ -157,6 +157,7 @@ if data.get("schemaVersion") not in (None, 1):
     errors.append("schemaVersion=%r (supported: 1)" % data.get("schemaVersion"))
 
 enum("provider", ["auto", "github", "none", "gitlab"])
+enum("tag_strategy", ["local", "provider"])
 enum("branch_model", ["auto", "single", "dual"])
 enum("version_strategy", ["conventional", "semver", "auto"])
 enum("notes_style", ["auto", "simple", "bilingual", "changelog", "structured-cn"])
@@ -189,9 +190,11 @@ config_repo_slug() {
     fi
     local url
     url="$(git remote get-url origin 2>/dev/null || true)"
-    printf '%s' "$url" | sed -n \
-        -e 's#.*github\.com[:/]\([^/]*/[^/]*\)\.git$#\1#p' \
-        -e 's#.*github\.com[:/]\([^/]*/[^/]*\)$#\1#p'
+    github_slug "$url"
+}
+
+github_slug() {
+    printf '%s\n' "${1%.git}" | sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p'
 }
 
 config_provider() {
@@ -215,7 +218,30 @@ config_state_dir() {
 }
 
 config_cache_dir() {
+    if [ -n "${RS_RUN_CACHE:-}" ]; then
+        printf '%s' "$RS_RUN_CACHE"
+        return 0
+    fi
     printf '%s/release-skill' "${XDG_CACHE_HOME:-$HOME/.cache}"
+}
+
+config_new_run_cache() {
+    python3 -B - "$(config_cache_dir)" <<'PY'
+import os, stat, sys, tempfile
+from pathlib import Path
+
+root = Path(sys.argv[1])
+if not root.is_absolute() or ".." in root.parts:
+    sys.exit("缓存目录必须为绝对路径")
+for folder in (*reversed(root.parents), root):
+    if folder.is_symlink():
+        sys.exit("缓存目录不得经过符号链接")
+    folder.mkdir(mode=0o700, exist_ok=True)
+info = root.lstat()
+if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    sys.exit("缓存目录不属于当前用户或允许其他用户写入")
+print(tempfile.mkdtemp(prefix="run-", dir=root))
+PY
 }
 
 config_repo_id() {

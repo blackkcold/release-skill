@@ -15,6 +15,24 @@ case "$CMD" in
     auth)
         exit 0
         ;;
+    api)
+        case "$*" in
+            *'/releases?per_page='*) exit 0 ;;
+            *'/releases/tags/'*)
+                python3 - "$STATE/release-${1##*/}.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as fh:
+    data = json.load(fh)
+print(json.dumps(dict(tag_name=data["tagName"], draft=data["isDraft"],
+                      prerelease=data["isPrerelease"], assets=data["assets"])))
+PY
+                ;;
+            *'/git/ref/heads/main'*) git --git-dir="$(git remote get-url origin)" rev-parse refs/heads/main ;;
+            *'/branches/'*)
+                if [ -f "$STATE/protected" ]; then printf 'true\n'; else printf 'false\n'; fi ;;
+            *) exit 1 ;;
+        esac
+        ;;
     release)
         SUB="${1:-}"
         shift || true
@@ -51,7 +69,14 @@ case "$CMD" in
                 elif [ "$JSON" = "tagName" ]; then
                     python3 -c 'import json,sys;print(json.dumps({"tagName":json.load(open(sys.argv[1])).get("tagName","")}))' "$FILE"
                 else
-                    cat "$FILE"
+                    # Older gh release view omits the digest available via REST.
+                    python3 - "$FILE" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+for asset in data["assets"]:
+    asset.pop("digest", None)
+print(json.dumps(data))
+PY
                 fi
                 ;;
             create)
@@ -60,6 +85,7 @@ case "$CMD" in
                 TITLE="$TAG"
                 NOTES=""
                 PRE="false"
+                TARGET=""
                 ASSETS=()
                 while [ "$#" -gt 0 ]; do
                     case "$1" in
@@ -67,9 +93,16 @@ case "$CMD" in
                         --title) TITLE="${2:-}"; shift 2 ;;
                         --notes-file) NOTES="${2:-}"; shift 2 ;;
                         --prerelease) PRE="true"; shift ;;
+                        --verify-tag) git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null; shift ;;
+                        --target) TARGET="$2"; shift 2 ;;
                         *) ASSETS+=("$1"); shift ;;
                     esac
                 done
+                if [ -n "$TARGET" ]; then
+                    origin="$(git remote get-url origin)"
+                    [ "$TARGET" = "$(git --git-dir="$origin" rev-parse refs/heads/main)" ] || exit 1
+                    git --git-dir="$origin" tag "$TAG" "$TARGET"
+                fi
                 if [ "${#ASSETS[@]}" -gt 0 ]; then
                     python3 - "$STATE/release-$TAG.json" "$TAG" "$TITLE" "$PRE" "${ASSETS[@]}" <<'PY'
 import datetime, hashlib, json, os, sys
@@ -82,6 +115,7 @@ for item in sys.argv[5:]:
         digest = hashlib.sha256(fh.read()).hexdigest()
     rows.append({
         "name": os.path.basename(item),
+        "state": "uploaded",
         "size": os.path.getsize(item),
         "digest": "sha256:" + digest,
         "downloadCount": 0,
@@ -90,6 +124,7 @@ data = {
     "tagName": tag,
     "name": title,
     "body": "",
+    "isDraft": False,
     "isPrerelease": pre == "true",
     "createdAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "assets": rows,
@@ -105,6 +140,7 @@ data = {
     "tagName": tag,
     "name": title,
     "body": "",
+    "isDraft": False,
     "isPrerelease": pre == "true",
     "createdAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "assets": [],
@@ -113,6 +149,26 @@ with open(path, "w", encoding="utf-8") as fh:
     json.dump(data, fh, ensure_ascii=False)
 PY
                 fi
+                ;;
+            edit)
+                TAG="$1"
+                shift
+                while [ "$#" -gt 0 ]; do
+                    case "$1" in
+                        --repo) shift 2 ;;
+                        --title) TITLE="$2"; shift 2 ;;
+                        --notes-file) NOTES="$2"; shift 2 ;;
+                        *) exit 1 ;;
+                    esac
+                done
+                python3 - "$STATE/release-$TAG.json" "$TITLE" "$NOTES" <<'PY'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+data = json.loads(path.read_text())
+data.update(name=sys.argv[2], body=Path(sys.argv[3]).read_text())
+path.write_text(json.dumps(data))
+PY
                 ;;
             upload)
                 TAG="${1:-}"
@@ -139,6 +195,7 @@ for item in sys.argv[2:]:
         digest = hashlib.sha256(fh.read()).hexdigest()
     by_name[os.path.basename(item)] = {
         "name": os.path.basename(item),
+        "state": "uploaded",
         "size": os.path.getsize(item),
         "digest": "sha256:" + digest,
         "downloadCount": 0,
@@ -150,15 +207,36 @@ PY
                 fi
                 ;;
             delete)
-                TAG="${1:-}"
-                rm -f "$STATE/release-$TAG.json"
+                echo "Unexpected destructive rollback" >&2
+                exit 1
                 ;;
         esac
         ;;
     pr)
-        exit 0
+        origin="$(git remote get-url origin)"
+        case "${1:-}" in
+            list) if [ -f "$STATE/pr" ]; then echo 7; fi ;;
+            create)
+                [ ! -f "$STATE/pr" ] || exit 1
+                git --git-dir="$origin" rev-parse refs/heads/release/1.0.1 > "$STATE/pr"
+                echo https://github.com/test/repo/pull/7 ;;
+            checks) [ "$2" = 7 ] ;;
+            merge)
+                [ ! -f "$STATE/merged" ] && [ "${!#}" = "$(cat "$STATE/pr")" ] || exit 1
+                tree="$(git rev-parse "$(cat "$STATE/pr")^{tree}")"
+                parent="$(git --git-dir="$origin" rev-parse refs/heads/main)"
+                merged="$(git commit-tree "$tree" -p "$parent" -m 'release via PR #7')"
+                git push -q origin "$merged:refs/heads/main"
+                printf '%s' "$merged" > "$STATE/merged" ;;
+            view)
+                if [ "${6:-}" = statusCheckRollup ]; then echo 1; exit 0; fi
+                state=OPEN; merged=""
+                if [ -f "$STATE/merged" ]; then state=MERGED; merged="$(cat "$STATE/merged")"; fi
+                printf '{"state":"%s","headRefOid":"%s","headRefName":"release/1.0.1","baseRefName":"main","isCrossRepository":false,"mergeCommit":{"oid":"%s"},"statusCheckRollup":[{"name":"ci"}]}\n' "$state" "$(cat "$STATE/pr")" "$merged" ;;
+            *) exit 1 ;;
+        esac
         ;;
     *)
-        exit 0
+        exit 1
         ;;
 esac

@@ -121,12 +121,17 @@ get_build_command() {
 
 # 获取自更新 feed 类型：sparkle | electron | none | custom
 detect_update_feed() {
-    if [ -f "Package.swift" ] && grep -qi 'sparkle' Package.swift 2>/dev/null; then
-        echo "sparkle"
-        return
-    fi
-
-    if [ -f "scripts/appcast.sh" ] || [ -f "appcast.xml" ]; then
+    local manifest
+    for manifest in Package.swift project.yml project.yaml *.xcodeproj/project.pbxproj \
+        */Package.swift */project.yml */project.yaml */*.xcodeproj/project.pbxproj; do
+        [ -f "$manifest" ] || continue
+        if grep -qi 'sparkle' "$manifest"; then
+            echo "sparkle"
+            return
+        fi
+    done
+    if compgen -G "scripts/*appcast*.sh" >/dev/null || [ -f appcast.xml ] ||
+        compgen -G "release/*/appcast.xml" >/dev/null; then
         echo "sparkle"
         return
     fi

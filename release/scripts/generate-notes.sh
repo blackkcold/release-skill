@@ -8,6 +8,7 @@ VERSION="${2:-}"
 STYLE="auto"
 OWNER=""
 REPO=""
+PREV_VERSION_ARG=""
 JSON=0
 
 shift 2 2>/dev/null || true
@@ -17,6 +18,8 @@ while [[ $# -gt 0 ]]; do
         --style=*) STYLE="${1#*=}"; shift ;;
         --owner) OWNER="$2"; shift 2 ;;
         --repo) REPO="$2"; shift 2 ;;
+        --prev) PREV_VERSION_ARG="$2"; shift 2 ;;
+        --prev=*) PREV_VERSION_ARG="${1#*=}"; shift ;;
         --json) JSON=1; shift ;;
         --help|-h)
             cat <<'EOF'
@@ -26,6 +29,7 @@ Options:
   --style auto|bilingual|simple|changelog|structured-cn
   --owner <owner>   GitHub owner for links
   --repo <repo>     GitHub repo for links
+  --prev <tag>      Previous release tag for the compare link (default: git describe)
   --json            print {"style": "...", "body": "..."}
 EOF
             exit 0
@@ -69,7 +73,7 @@ detect_style_from_github() {
     [[ -n "$OWNER" && -n "$REPO" ]] || return 1
 
     local releases_json
-    releases_json=$(curl -sf "https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=3" 2>/dev/null || echo "[]")
+    releases_json=$(gh api "repos/${OWNER}/${REPO}/releases?per_page=3" 2>/dev/null || echo "[]")
 
     local bodies cjk_count latin_count
     bodies=$(echo "$releases_json" | python3 -c "
@@ -125,9 +129,23 @@ PROJECT_NAME="${PROJECT_NAME:-}"
 [[ -z "$PROJECT_NAME" && -f "README.md" ]] && PROJECT_NAME=$(head -1 README.md | sed 's/^# //')
 
 PREV_VERSION=""
-command -v git &>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 && \
-    PREV_VERSION=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude="$VERSION" 2>/dev/null || true)
-PREV_VERSION="${PREV_VERSION:-v0.0.0}"
+if [[ -n "$PREV_VERSION_ARG" ]]; then
+    # 调用方（lib/notes.sh）已按 tag_prefix 解析过上一版，优先采用，
+    # 避免这里用 --match 'v[0-9]*' 把非 v 前缀的 tag 匹配漏掉。
+    PREV_VERSION="$PREV_VERSION_ARG"
+else
+    command -v git &>/dev/null && git rev-parse --git-dir >/dev/null 2>&1 && \
+        PREV_VERSION=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude="$VERSION" 2>/dev/null || true)
+fi
+
+# 上一次 tag 解析不出来时不生成 compare 链接：指向不存在的 tag 会得到 404，
+# 比没有链接更糟。
+COMPARE_LINK=""
+if [[ -n "$OWNER" && -n "$REPO" && -n "$PREV_VERSION" ]] &&
+    git merge-base --is-ancestor "refs/tags/$PREV_VERSION" HEAD 2>/dev/null; then
+    COMPARE_LINK="**Full Changelog**: https://github.com/${OWNER}/${REPO}/compare/${PREV_VERSION}...${VERSION}"
+fi
+PREV_VERSION="${PREV_VERSION:-HEAD}"
 
 echo "✨ Detected style: $RESOLVED_STYLE" >&2
 
@@ -150,7 +168,7 @@ ${CHANGELOG_ENTRY}
 
 **完整 CHANGELOG** 见 [CHANGELOG.md](https://github.com/${OWNER}/${REPO}/blob/main/CHANGELOG.md)。
 
-**Full Changelog**: https://github.com/${OWNER}/${REPO}/compare/${PREV_VERSION}...${VERSION}
+${COMPARE_LINK}
 EOF
         ;;
     simple)
@@ -165,7 +183,7 @@ ${CHANGELOG_ENTRY}
 
 ---
 
-**Full Changelog**: https://github.com/${OWNER}/${REPO}/compare/${PREV_VERSION}...${VERSION}
+${COMPARE_LINK}
 EOF
         ;;
     changelog)
@@ -174,7 +192,7 @@ ${CHANGELOG_ENTRY}
 
 ---
 
-**Full Changelog**: https://github.com/${OWNER}/${REPO}/compare/${PREV_VERSION}...${VERSION}
+${COMPARE_LINK}
 EOF
         ;;
     structured-cn)
@@ -244,7 +262,7 @@ ${grouped}
 
 ---
 
-**Full Changelog**: https://github.com/${OWNER}/${REPO}/compare/${PREV_VERSION}...${VERSION}
+${COMPARE_LINK}
 EOF
         else
             cat <<EOF
@@ -254,7 +272,7 @@ ${CHANGELOG_ENTRY}
 
 ---
 
-**Full Changelog**: https://github.com/${OWNER}/${REPO}/compare/${PREV_VERSION}...${VERSION}
+${COMPARE_LINK}
 EOF
         fi
         ;;

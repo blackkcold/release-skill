@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # docs.sh - CHANGELOG and version-file updates.
 
-docs_update() { # docs_update <tag> <bare> <previous-tag>
-    python3 - "$1" "$2" "$3" <<'PY'
+docs_update() { # docs_update <tag> <bare> <previous-tag> [--check]
+    python3 - "$1" "$2" "$3" "${4:-}" <<'PY'
 import datetime
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+from pathlib import Path
 
 tag, bare, prev = sys.argv[1:4]
 data = json.loads(os.environ.get("RS_CONFIG_JSON") or "{}")
 repo = data.get("repo") or ""
 if not repo:
     try:
-        import subprocess
         url = subprocess.check_output(["git", "remote", "get-url", "origin"], text=True).strip()
         match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
         if match:
@@ -22,13 +24,46 @@ if not repo:
     except Exception:
         repo = ""
 
-changed = []
+pending = {}
 date = datetime.date.today().isoformat()
 
 
-def emit(path):
-    changed.append(path)
-    print("CHANGED=" + path)
+def version_targets():
+    for entry in data.get("version_files") or []:
+        if isinstance(entry, str):
+            path, sep, kind = entry.rpartition(":")
+            if not sep or kind not in ("version", "json", "frontmatter", "text"):
+                path, kind = entry, "auto"
+        elif isinstance(entry, dict):
+            path, kind = entry.get("path"), entry.get("kind", "auto")
+        else:
+            sys.exit("Invalid version file entry")
+        if kind not in ("auto", "version", "json", "frontmatter", "text"):
+            sys.exit("Invalid version file kind: " + str(kind))
+        yield path, kind
+
+
+# Validate the entire batch before opening the first document for writing.
+targets = list(version_targets())
+names = [name for name, _ in targets]
+if "CHANGELOG.md" in names or any(not isinstance(n, str) for n in names) or len(set(names)) != len(names):
+    sys.exit("Invalid or duplicate version target; CHANGELOG.md is handled separately")
+for name in [*(path for path, _ in targets), "CHANGELOG.md"]:
+    if not isinstance(name, str) or not name or name.startswith("-") or any(c in name for c in "\r\n\t\\"):
+        sys.exit("Invalid version file name")
+    path = Path(name)
+    if (path.is_absolute() or ".." in path.parts or str(path) != name or path.is_symlink()
+            or any(parent.is_symlink() for parent in path.parents)):
+        sys.exit("Unsafe version file path")
+    if not path.exists():
+        if name == "CHANGELOG.md":
+            continue
+        sys.exit("Missing configured version file: " + name)
+    if (not path.is_file() or path.stat().st_nlink != 1 or
+            subprocess.run(["git", "ls-files", "--error-unmatch", "--", name],
+                           env=dict(os.environ, GIT_LITERAL_PATHSPECS="1"),
+                           stdout=subprocess.DEVNULL).returncode):
+        sys.exit("Version file must be a tracked, regular file: " + name)
 
 
 # ---- CHANGELOG.md ----------------------------------------------------------
@@ -58,18 +93,14 @@ if os.path.exists(changelog):
             link = "[%s]: https://github.com/%s/compare/%s...%s" % (tag, repo, compare_base, tag)
             if link not in text:
                 text = text.rstrip() + "\n" + link + "\n"
-        with open(changelog, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        emit(changelog)
+        pending[changelog] = text
 
 
 # ---- version files ---------------------------------------------------------
 def update_version_file(path, kind):
-    if not os.path.exists(path):
-        return
     if kind == "auto":
         name = os.path.basename(path)
-        if name.lower() == "version":
+        if name.lower() in ("version", "version.txt"):
             kind = "version"
         elif path.endswith(".json"):
             kind = "json"
@@ -87,23 +118,17 @@ def update_version_file(path, kind):
         with open(path, encoding="utf-8") as fh:
             old = fh.read().strip()
         if old != bare:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(bare + "\n")
-            emit(path)
+            pending[path] = bare + "\n"
         return
 
     if kind == "json":
-        try:
-            with open(path, encoding="utf-8") as fh:
-                obj = json.load(fh)
-        except Exception:
-            return
-        if isinstance(obj, dict) and str(obj.get("version")) != bare:
+        with open(path, encoding="utf-8") as fh:
+            obj = json.load(fh)
+        if not isinstance(obj, dict):
+            sys.exit("Expected a JSON object: " + path)
+        if str(obj.get("version")) != bare:
             obj["version"] = bare
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(obj, fh, ensure_ascii=False, indent=2)
-                fh.write("\n")
-            emit(path)
+            pending[path] = json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
         return
 
     with open(path, encoding="utf-8") as fh:
@@ -112,7 +137,7 @@ def update_version_file(path, kind):
     if kind == "frontmatter":
         match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
         if not match:
-            return
+            sys.exit("Missing frontmatter: " + path)
         block = match.group(1)
         lines = block.split("\n")
         in_metadata = False
@@ -129,43 +154,35 @@ def update_version_file(path, kind):
                 replaced = True
                 break
         if not replaced:
-            lines.append("metadata:")
-            lines.append('  version: "%s"' % bare)
+            position = next((i for i, line in enumerate(lines) if line.strip() == "metadata:"), None)
+            if position is None:
+                lines.append("metadata:")
+                position = len(lines) - 1
+            lines.insert(position + 1, '  version: "%s"' % bare)
         new_block = "\n".join(lines)
         new_text = "---\n" + new_block + "\n---\n" + text[match.end():]
         if new_text != text:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(new_text)
-            emit(path)
+            pending[path] = new_text
         return
 
     if kind == "text":
-        if prev and prev != tag and prev in text:
-            new_text = text.replace(prev, tag)
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(new_text)
-            emit(path)
+        def token(value):
+            return r"(?<![\w.])" + re.escape(value) + r"(?![\w.]|\-)"
+        if prev and prev != tag and re.search(token(prev), text):
+            pending[path] = re.sub(token(prev), lambda _: tag, text)
+        elif not re.search(token(tag), text):
+            sys.exit("No exact previous or target tag in text file: " + path)
         return
 
 
-for entry in data.get("version_files", []) or []:
-    if isinstance(entry, str):
-        path = entry
-        kind = "auto"
-        for suffix in ("version", "json", "frontmatter", "text"):
-            if path.endswith(":" + suffix):
-                path = path[: -(len(suffix) + 1)]
-                kind = suffix
-                break
-    elif isinstance(entry, dict):
-        path = entry.get("path", "")
-        kind = entry.get("kind", "auto")
-    else:
-        continue
-    if path:
-        update_version_file(path, kind)
+for path, kind in targets:
+    update_version_file(path, kind)
 
-if not changed:
-    print("CHANGED=")
+if sys.argv[4] == "--check" and pending:
+    sys.exit("Release files disagree with target: " + ", ".join(pending))
+for name, text in pending.items():
+    Path(name).write_text(text, encoding="utf-8")
+    print("CHANGED=" + name)
+    print("DIGEST=" + hashlib.sha256(Path(name).read_bytes()).hexdigest() + "  " + name)
 PY
 }

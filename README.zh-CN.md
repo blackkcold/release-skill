@@ -6,17 +6,19 @@
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
-[![Version](https://img.shields.io/badge/version-4.3.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.4.0-blue)](CHANGELOG.md)
 
-面向 AI 编码 Agent 的通用发版技能。一个状态机串起：变更分析、语义化版本、CHANGELOG、提交、构建、自更新 feed 与差分、annotated tag、GitHub Release、验证与回滚。
+面向 AI 编码 Agent 的通用发版技能。按项目约定分析变更、更新版本和 CHANGELOG、提交、构建、生成自更新包、打标签、发布及验证。
+
+**v4.4.0 本版有较大变更。** 升级前请核对 [CI 职责、标签创建方式和旧版续跑限制](release/references/migration.md)。
 
 兼容 OpenCode、Claude Code、Codex、Gemini CLI，以及任何能执行 shell 的 Agent。
 
 ## 它解决什么
 
 - **先计划** — 分析提交、建议 bump、列出脏文件、构建命令、更新包预期。
-- **两次闸门** — Gate 1 确认计划，Gate 2 确认不可逆动作；其余阶段不打断。
-- **一次提交** — 本版所有内容合并为一个 `release:` 提交，不用 `git add -A`。
+- **一次说清计划和权限** — 同时列出计划与实际动作，已确认的相同范围不重复询问。
+- **先准备再推送** — 首次推送前检查版本文件和工作区。只把本次生成的已跟踪文档纳入 `release:` 提交。
 - **双轨** — develop 预发布（`vX.Y.Z-dev.N`）与 main 稳定版；stable 只接收已验收的 `cherry-pick -x`。
 - **差分优先** — 构建前先把上一版产物就位；退回完整包必须写明原因。
 - **可续跑** — 状态文件在仓库外，阶段跟踪 + 目录锁 + 幂等 tag/Release/资产。
@@ -50,7 +52,7 @@ bash <skill>/scripts/release.sh plan --json
 bash <skill>/scripts/release.sh run --yes
 bash <skill>/scripts/release.sh resume --yes
 bash <skill>/scripts/release.sh verify
-bash <skill>/scripts/release.sh rollback --version v1.4.0 --yes
+bash <skill>/scripts/release.sh rollback --version v1.4.0 --dry-run
 bash <skill>/scripts/release.sh version
 ```
 
@@ -61,7 +63,7 @@ bash <skill>/scripts/release.sh version
 | `run` | 执行；Gate 1 + Gate 2 确认后加 `--yes` |
 | `resume` | 从最后一个未完成阶段继续 |
 | `verify` | tag、资产、sha256、feed、差分 |
-| `rollback` | 删除 Release 与 tag；24h / 下载量保护 |
+| `rollback` | 只预演修正方案，不删除 Release、资产或标签 |
 | `version` | skill 版本 |
 
 退出码：`0` 成功、`10` 配置、`11` 预检、`12` 计划/版本、`13` 构建/feed/差分、`14` 发布、`15` 验证、`20` 中止。
@@ -103,13 +105,13 @@ Host        opencode | claude | codex | gemini | cli
 Config      .release.json → release.config.json → XDG 全局 → 旧路径 → 默认
 ```
 
-`SKILL.md` 是操作手册（219 行），细节在 `release/references/`：
+`SKILL.md` 是操作手册，细节在 `release/references/`：
 
 - `config.md` — 全部字段与默认值
 - `adapters.md` — provider / build / feed / notes / host 契约
 - `delta.md` — seed、check、Sparkle / Electron
 - `troubleshooting.md` — doctor、退出码、resume、rollback
-- `migration.md` — v4.2.0 → v4.3.0
+- `migration.md` — v4.4 升级注意与历史兼容
 
 ## 差分更新
 
@@ -122,11 +124,13 @@ bash release/scripts/check-update-delta.sh --version v1.4.0 --feed release/appca
 ```
 
 - `delta_strategy: auto`：允许完整包，但计划与报告必须写明原因。
-- `delta_strategy: always`：没有差分就在推 tag 前停止。
+- `delta_strategy: always`：本地构建没有差分就在推标签前停止；标签触发构建时须由 CI 在发布前把关。
 
 ## PR 流程
 
-`pr_flow: auto`：存在 `.github/workflows` 时要求 PR。发布分支 `release/vX.Y.Z`，CI 通过后 squash 合并，再在合并后的 HEAD 打 tag。冲突停止并给摘要。
+`pr_flow: auto` 查询 GitHub 分支保护，不凭工作流目录判断。需要 PR 时，版本检查完成后才推 `release/X.Y.Z`。获准 squash 合并后，比对合并提交与构建源码的 Git 树；不一致就停止打标。
+
+`ci_mode: auto` 保留本地构建。CI 负责构建和上传时设为 `ci`。`tag_strategy: local` 保留附注标签，项目允许 GitHub 基于已同步提交创建标签时可选 `provider`。两种方式都不能绕过仓库规则。
 
 ## 配置
 

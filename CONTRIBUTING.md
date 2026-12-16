@@ -61,11 +61,13 @@ Add a fixture under `tests/fixtures/` and a case in `tests/run.sh` for every beh
 
 ## Release
 
-Releases are created by the skill itself:
+Prepare all release changes (including version sources and notes) in one PR. After the required checks and the approved merge, fast-forward `main` and verify its tree against the reviewed PR. Use the approved version explicitly if the suggested bump differs:
 
 ```bash
-bash release/scripts/release.sh plan --json
-bash release/scripts/release.sh run --yes
+tag="v$(cat release/VERSION)"
+bash release/scripts/release.sh plan --json --version "$tag"
+# After approval, stop once the tag has been pushed.
+bash release/scripts/release.sh run --yes --version "$tag" --through push_tag
 ```
 
-The tag triggers `.github/workflows/release.yml`, which builds `release-skill-vX.Y.Z.zip` and attaches it (with `.sha256`) to the Release.
+The tag triggers `.github/workflows/release.yml`. Wait for that run to create the Release with `release-skill-vX.Y.Z.zip` and its `.sha256`. Do not build locally, dispatch another run or upload duplicate assets. When the notes update is authorized, run `bash release/scripts/release.sh resume --yes --update` to replace the CI placeholder with the CHANGELOG entry and verify delivery. Download and check both files before distributing the ZIP.

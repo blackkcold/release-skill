@@ -74,7 +74,7 @@ filter_status() {
         case "$path" in
             *" -> "*) path="${path##* -> }" ;;
         esac
-        if is_ignored "$path" "$ignores"; then
+        if [ "$status" = '??' ] && is_ignored "$path" "$ignores"; then
             continue
         fi
         printf '%s\n' "$line"

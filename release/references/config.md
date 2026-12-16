@@ -16,9 +16,10 @@ Later files override earlier ones; arrays replace, they do not merge.
 
 | Field | Default | Notes |
 |---|---|---|
-| `provider` | `auto` | `auto` / `github` / `none` / `gitlab` (not implemented in v4.3) |
+| `provider` | `auto` | `auto` / `github` / `none` / `gitlab` (not implemented). `none` skips the platform Release, not Git pushes to an existing origin |
 | `repo` | `""` | `owner/repo`; empty parses `origin` |
 | `tag_prefix` | `v` | any prefix; scripts parse from the first digit |
+| `tag_strategy` | `local` | `local`: annotated tag and push. `provider`: GitHub creates a missing tag at the confirmed full commit SHA when creating the Release. No automatic fallback after a denied push |
 | `branch_model` | `auto` | `auto` / `single` / `dual` |
 | `stable_branch` | `main` | stable release branch |
 | `dev_branch` | `develop` | prerelease branch |
@@ -29,16 +30,16 @@ Later files override earlier ones; arrays replace, they do not merge.
 | `release_title` | `{tag}` | `{tag}`, `{version}`, `{name}` |
 | `build_command` | `null` | explicit command; overrides detection |
 | `build_command_dev` / `build_command_stable` | `null` | per-line build override |
-| `release_command` | `null` | reserved; build falls back to `build_command` |
-| `test_command` | `null` | optional pre-release test |
-| `docs` | `["CHANGELOG.md","README.md"]` | files considered for the release commit |
-| `version_files` | `[]` | `path` or `path:kind`; kinds: `version` / `json` / `frontmatter` / `text` |
+| `release_command` | `null` | project reference, not invoked by `run`; review side effects before using the project tool separately |
+| `test_command` | `null` | optional project reference, not an automatic stage; reuse applicable checks or run the approved command separately |
+| `docs` | `["CHANGELOG.md","README.md"]` | planning hints, not a commit allowlist |
+| `version_files` | `[]` | tracked regular files in this repository, `path` or `path:kind`; kinds: `version` / `json` / `frontmatter` / `text` |
 | `changelog_format` | `keep-a-changelog` | documentation only |
 | `notes_style` | `auto` | `auto` / `simple` / `bilingual` / `changelog` / `structured-cn` |
 | `release_note_style` | `null` | legacy alias; read when `notes_style=auto` |
-| `ci_mode` | `local` | `local` / `ci` / `auto` |
-| `release_branch` | `true` | create `release/vX.Y.Z` when PR flow is active |
-| `pr_flow` | `auto` | `auto` / `always` / `never`; `auto` requires PR when `.github/workflows` exists |
+| `ci_mode` | `local` | `local` and `auto` keep the build local; `ci` delegates build, feed and uploads to GitHub CI. Check actual triggers first |
+| `release_branch` | `true` | create `release/X.Y.Z` when PR flow is active |
+| `pr_flow` | `auto` | `auto` checks GitHub branch protection at execution; `always` uses PRs; `never` cannot override protection. Unknown protection stops a proposed direct push |
 | `pr_cleanup` | `report` | `report` / `off` |
 | `pr_cleanup_stale_days` | `30` | stale PR threshold |
 | `main_sync` | `ask` | `ask` / `never` |
@@ -50,16 +51,30 @@ Later files override earlier ones; arrays replace, they do not merge.
 | `update_archive_dir` | `release/updates` | feed and delta directory |
 | `update_previous_dir` | `null` | where the previous artifact is staged |
 | `update_artifact_glob` | see default | artifact globs to fetch from the previous release |
-| `release_assets` | `""` | comma-separated extra assets uploaded to the Release |
+| `release_assets` | `""` | comma-separated required file globs; in CI mode, expected remote basename globs. Unmatched delta/blockmap globs are optional unless `delta_strategy=always` |
 | `delta_strategy` | `auto` | `auto` / `always` / `off` |
 | `delta_max` | `2` | passed to the feed tool |
-| `ignore_dirty` | see default | paths excluded from the clean gate |
+| `ignore_dirty` | see default | unrelated untracked noise, never permission to include or conceal tracked edits |
 | `host` | `auto` | `auto` / `opencode` / `claude` / `codex` / `gemini` / `cli` |
-| `lock_timeout_hours` | `6` | stale lock threshold |
-| `rollback_window_hours` | `24` | rollback guard |
-| `rollback_max_downloads` | `10` | rollback guard |
+| `lock_timeout_hours` | `6` | age alone never establishes ownership or authorizes removal |
+| `rollback_window_hours` | `24` | legacy field, cannot enable destructive rollback |
+| `rollback_max_downloads` | `10` | legacy field, cannot enable destructive rollback |
 
 ## Examples
+
+`version` replaces a version-only file, `json` updates the top-level `version`, `frontmatter` updates `metadata.version`, and `text` replaces an exact previous tag. Missing or unsafe targets stop the batch before writes. Use the project's own tool for build numbers, manifests or lockfiles with other formats. Keep each asset glob scoped to this release.
+
+GitHub creates a tag at release time (only where allowed):
+
+```json
+{
+  "provider": "github",
+  "tag_strategy": "provider",
+  "pr_flow": "always",
+  "ci_mode": "local",
+  "release_assets": "dist/app.zip,dist/app.zip.sha256"
+}
+```
 
 Single-branch Node project:
 

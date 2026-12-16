@@ -39,6 +39,7 @@ assert_no_file() {
 new_repo() {
     local dir
     dir="$(mktemp -d "${TMPDIR:-/tmp}/rs-test.XXXXXX")"
+    dir="$(cd "$dir" && pwd -P)" || return 1
     git -C "$dir" init -q
     git -C "$dir" config user.name tester
     git -C "$dir" config user.email tester@example.com
@@ -66,6 +67,8 @@ release() { # release <dir> [args...]
         cd "$dir" || exit 1
         PATH="$ROOT/tests/stub:$PATH" \
         GH_STUB_DIR="$dir.gh" \
+        HOME="$dir.home" \
+        XDG_CACHE_HOME="$dir.cache" \
         XDG_STATE_HOME="$dir.state" \
         XDG_CONFIG_HOME="$dir.config" \
         bash "$RELEASE" "$@"

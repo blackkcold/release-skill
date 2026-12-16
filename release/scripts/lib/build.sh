@@ -34,15 +34,8 @@ build_command_resolve() { # build_command_resolve <target>
 }
 
 build_should_run() {
-    local ci_mode
-    ci_mode="$(cfg ci_mode local)"
-    case "$ci_mode" in
-        ci) return 1 ;;
-        auto)
-            [ -d ".github/workflows" ] && return 1
-            ;;
-    esac
-    return 0
+    # A lint-only workflow says nothing about who builds the release.
+    [ "$(cfg ci_mode local)" != ci ]
 }
 
 build_run() { # build_run <command> <version> <prev>

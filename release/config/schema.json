@@ -9,6 +9,7 @@
     "provider": { "type": "string", "enum": ["auto", "github", "none", "gitlab"] },
     "repo": { "type": "string" },
     "tag_prefix": { "type": "string", "minLength": 0 },
+    "tag_strategy": { "type": "string", "enum": ["local", "provider"] },
     "branch_model": { "type": "string", "enum": ["auto", "single", "dual"] },
     "stable_branch": { "type": "string", "minLength": 1 },
     "dev_branch": { "type": "string", "minLength": 1 },

@@ -74,7 +74,13 @@ FEED_DELTA_FROM=0
 FEED_HAS_VERSION=false
 if [ -n "$FEED" ] && [ -f "$FEED" ]; then
     FEED_DELTA_FROM="$(grep -c 'deltaFrom' "$FEED" 2>/dev/null || true)"
-    if grep -q -- "$BARE" "$FEED" 2>/dev/null; then FEED_HAS_VERSION=true; fi
+    if python3 - "$BARE" "$FEED" <<'PY'
+import re, sys
+from pathlib import Path
+pattern = r"(?<![0-9.])" + re.escape(sys.argv[1]) + r"(?![0-9]|\.[0-9]|-(?:dev|pre|rc|beta|alpha)\.)"
+sys.exit(0 if re.search(pattern, Path(sys.argv[2]).read_text(encoding="utf-8")) else 1)
+PY
+    then FEED_HAS_VERSION=true; fi
 elif [ -n "$FEED" ]; then
     echo "⚠️  Feed not found: $FEED" >&2
 fi
