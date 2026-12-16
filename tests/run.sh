@@ -193,6 +193,262 @@ test_run_resume() {
     assert_eq "$(git -C "$dir" tag --list v1.0.1)" "v1.0.1" "resume creates tag"
 }
 
+test_resume_snapshot() {
+    local dir state_file before after report out rc
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag -a v1.0.0 -m v1.0.0
+    printf 'feature\n' >> "$dir/README.md"
+    commit_all "$dir" "feat: preserve release intent"
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"]}'
+
+    release "$dir" run --yes --through tag > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "stop after creating local tag"
+    state_file="$(find "$dir.state" -path '*/release-skill/*.json' ! -name '*-report.json' | head -1)"
+    assert_file "$state_file" "state carries initial plan"
+    before="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["plan"], sort_keys=True))' "$state_file" 2>/dev/null || true)"
+    assert_contains "$before" '"bump": "minor"' "snapshot records original bump"
+    assert_contains "$before" '"commits": 1' "snapshot records original commit count"
+    assert_contains "$before" '"analyzedHead":' "snapshot records analyzed HEAD"
+    assert_contains "$before" '"previousCommit":' "snapshot records previous baseline commit"
+    assert_contains "$before" '"baselineCandidate": "v1.0.0"' "snapshot records local baseline candidate"
+
+    out="$(release "$dir" resume --dry-run --json 2>/dev/null)"
+    rc=$?
+    assert_eq "$rc" "0" "resume preview after creating tag"
+    assert_contains "$out" '"bump": "minor"' "resume preview keeps original bump"
+    assert_contains "$out" '"commits": 1' "resume preview keeps original commit count"
+    assert_contains "$out" '"previousTag": "v1.0.0"' "resume preview keeps original baseline"
+    assert_eq "$(git -C "$dir" tag --list v1.1.0)" "v1.1.0" "preview leaves tag unchanged"
+
+    release "$dir" resume --yes > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "resume after tag succeeds"
+    after="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["plan"], sort_keys=True))' "$state_file")"
+    assert_eq "$after" "$before" "snapshot is immutable across resume"
+    report="$(find "$dir.state" -path '*/release-skill/*-report.json' | head -1)"
+    out="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bump",""))' "$report" 2>/dev/null || true)"
+    assert_eq "$out" "minor" "completed report keeps original bump"
+}
+
+test_resume_first_release_snapshot() {
+    local dir state_file rc out report
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: first release"
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"]}'
+
+    release "$dir" run --yes --version v1.0.0 --through tag > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "first release stops after tag"
+    state_file="$(find "$dir.state" -path '*/release-skill/*.json' ! -name '*-report.json' | head -1)"
+    out="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["plan"], sort_keys=True))' "$state_file")"
+    assert_contains "$out" '"previousTag": ""' "first snapshot stores empty previous tag"
+    assert_contains "$out" '"previousCommit": ""' "first snapshot stores empty previous commit"
+    assert_contains "$out" '"baselineCandidate": ""' "first snapshot stores empty baseline candidate"
+    assert_contains "$out" '"previousLocal": false' "first snapshot marks no local baseline"
+    assert_contains "$out" '"bump": "minor"' "first snapshot keeps bump"
+
+    out="$(release "$dir" resume --dry-run --json 2>/dev/null)"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "0" "first-release preview parses empty snapshot fields"
+    assert_contains "$out" '"previousTag": ""' "first-release preview keeps empty previous tag"
+    assert_contains "$out" '"bump": "minor"' "first-release preview keeps bump"
+    assert_contains "$out" '"commits": 1' "first-release preview keeps commits"
+    release "$dir" resume --yes > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "first-release resume succeeds"
+    report="$(find "$dir.state" -path '*/release-skill/*-report.json' | head -1)"
+    out="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bump",""))' "$report" 2>/dev/null || true)"
+    assert_eq "$out" "minor" "first-release report keeps bump"
+}
+
+test_resume_provider_remote_baseline() {
+    local dir origin state_file saved rc out report
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: first provider release"
+    origin="$dir-origin.git"
+    git init -q --bare "$origin"
+    git -C "$dir" remote add origin "$origin"
+    write_config "$dir" '{"provider":"github","repo":"test/repo","tag_strategy":"provider","ci_mode":"auto","pr_flow":"never","update_feed":"none","build_command":"mkdir -p dist && echo ok > dist/out.zip","release_assets":"dist/out.zip","ignore_dirty":[".release.json","dist/"]}'
+    release "$dir" run --yes --version v1.0.0 > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "first provider release completes"
+    assert_eq "$(git -C "$dir" tag --list v1.0.0)" "" "first provider tag stays remote-only"
+    printf 'fix\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: next provider release"
+    release "$dir" run --yes --through docs > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "second provider plan stops before commit"
+    state_file="$(find "$dir.state" -path '*/release-skill/*.json' ! -name '*-report.json' | head -1)"
+    out="$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["plan"], sort_keys=True))' "$state_file")"
+    assert_contains "$out" '"baselineCandidate": ""' "remote-only baseline snapshot has empty local candidate"
+    assert_contains "$out" '"previousTag": "v1.0.0"' "remote-only baseline snapshot keeps previous tag"
+    assert_contains "$out" '"previousLocal": false' "remote-only baseline snapshot marks tag remote"
+    saved="$dir.state.saved"
+    cp -p "$state_file" "$saved"
+
+    python3 - "$state_file" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data["previousTag"] = "v9.9.9"
+data["plan"]["previousTag"] = "v9.9.9"
+data["plan"]["previousCommit"] = "0" * 40
+data["plan"]["previousLocal"] = False
+data["plan"]["baselineCandidate"] = ""
+with open(path, "w") as fh:
+    json.dump(data, fh, indent=2)
+PY
+    release "$dir" resume --dry-run > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 11 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "11" "bogus remote anchor is rejected"
+    assert_contains "$(cat "$dir.log")" "上一版提交锚点不存在" "anchor rejection explains the problem"
+
+    cp -p "$saved" "$state_file"
+    out="$(release "$dir" resume --dry-run --json 2>/dev/null)"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "0" "remote-only baseline preview parses empty candidate"
+    assert_contains "$out" '"previousTag": "v1.0.0"' "remote-only preview keeps previous tag"
+    assert_contains "$out" '"bump": "patch"' "remote-only preview keeps bump"
+    assert_contains "$out" '"commits": 1' "remote-only preview keeps commits"
+    release "$dir" resume --yes > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "remote-only baseline resume succeeds"
+    report="$(find "$dir.state" -path '*/release-skill/*-report.json' | head -1)"
+    out="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bump",""))' "$report" 2>/dev/null || true)"
+    assert_eq "$out" "patch" "remote-only report keeps bump"
+}
+
+test_resume_provider_snapshot() {
+    local dir origin rc out report
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    printf 'fix\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: provider tag intent"
+    origin="$dir-origin.git"
+    git init -q --bare "$origin"
+    git -C "$dir" remote add origin "$origin"
+    write_config "$dir" '{"provider":"github","repo":"test/repo","tag_strategy":"provider","ci_mode":"auto","pr_flow":"never","update_feed":"none","build_command":"mkdir dist && echo ok > dist/out.zip","release_assets":"dist/out.zip","ignore_dirty":[".release.json","dist/"]}'
+
+    release "$dir" run --yes --through release > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "provider creates release and remote tag"
+    assert_eq "$(git -C "$dir" tag --list v1.0.1)" "" "provider leaves tag remote-only"
+    git -C "$dir" tag v1.0.1 HEAD
+    out="$(release "$dir" resume --dry-run --json 2>/dev/null)"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "0" "resume preview accepts its own local tag"
+    assert_contains "$out" '"bump": "patch"' "provider preview keeps original bump"
+    assert_contains "$out" '"commits": 1' "provider preview keeps original commit count"
+    release "$dir" resume --yes > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "provider resume succeeds"
+    report="$(find "$dir.state" -path '*/release-skill/*-report.json' | head -1)"
+    out="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("bump",""))' "$report" 2>/dev/null || true)"
+    assert_eq "$out" "patch" "provider report keeps original bump"
+}
+
+test_resume_snapshot_guards() {
+    local dir state_file saved rc before_head
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag v1.0.0
+    printf 'fix\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: guarded resume"
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"false","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"]}'
+    release "$dir" run --yes > "$dir.log" 2>&1
+    assert_eq "$?" "13" "build failure leaves resumable state"
+    state_file="$(find "$dir.state" -path '*/release-skill/*.json' ! -name '*-report.json' | head -1)"
+    assert_file "$state_file" "failed state exists"
+    saved="$dir.state.saved"
+    cp -p "$state_file" "$saved"
+
+    python3 - "$state_file" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data.pop("plan", None)
+with open(path, "w") as fh:
+    json.dump(data, fh, indent=2)
+PY
+    release "$dir" resume --dry-run > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 11 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "11" "resume preview refuses state without snapshot"
+    assert_contains "$(cat "$dir.log")" "计划快照" "missing snapshot explains why resume stopped"
+    release "$dir" resume --yes > "$dir.log" 2>&1
+    assert_eq "$?" "11" "resume refuses state without snapshot"
+
+    cp -p "$saved" "$state_file"
+    python3 - "$state_file" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data["plan"]["bump"] = "none"
+with open(path, "w") as fh:
+    json.dump(data, fh, indent=2)
+PY
+    release "$dir" resume --dry-run > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 11 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "11" "resume refuses corrupted snapshot fields"
+
+    cp -p "$saved" "$state_file"
+    python3 - "$state_file" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data["plan"]["schemaVersion"] = 1.0
+with open(path, "w") as fh:
+    json.dump(data, fh, indent=2)
+PY
+    release "$dir" resume --dry-run > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 11 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "11" "resume rejects non-integer schema version"
+
+    cp -p "$saved" "$state_file"
+    before_head="$(git -C "$dir" rev-parse HEAD)"
+    git -C "$dir" tag v1.0.2 HEAD
+    release "$dir" resume --dry-run > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 11 ]; then tail -15 "$dir.log"; fi
+    assert_eq "$rc" "11" "resume refuses a competing new baseline tag"
+    assert_contains "$(cat "$dir.log")" "基准标签已变化" "baseline guard explains the stop"
+    assert_eq "$(git -C "$dir" rev-parse HEAD)" "$before_head" "blocked resume does not move HEAD"
+    assert_eq "$(git -C "$dir" tag --list v1.0.1)" "" "blocked resume does not create release tag"
+
+    git -C "$dir" tag -d v1.0.2 >/dev/null
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"]}'
+    release "$dir" run --yes --version v1.0.1 --restart --through docs > "$dir.log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ]; then tail -25 "$dir.log"; fi
+    assert_eq "$rc" "0" "explicit restart archives old state and creates new plan"
+    state_file="$(find "$dir.state" -path '*/release-skill/*.json' ! -name '*-report.json' | head -1)"
+    assert_contains "$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])).get("plan",{})))' "$state_file")" '"schemaVersion": 1' "restart writes a fresh snapshot"
+    assert_eq "$(find "$dir.state" -path '*/release-skill/archive/*' -type f | wc -l | tr -d ' ')" "1" "restart keeps old state recoverable"
+}
+
 test_delta() {
     local dir out
     dir="$(mktemp -d "${TMPDIR:-/tmp}/rs-delta.XXXXXX")"
@@ -395,7 +651,7 @@ test_doctor_plain() {
     assert_eq "$rc" "0" "doctor passes on a plain repo"
 }
 
-TESTS="test_shell_syntax test_help test_version_sync test_validate_version test_detect_project test_plan_single test_plan_dual test_config_priority test_run_none test_run_resume test_delta test_gh_stub test_provider_tag test_protected_release test_delivery_guards test_ci_delivery test_notes_json test_doctor_plain"
+TESTS="test_shell_syntax test_help test_version_sync test_validate_version test_detect_project test_plan_single test_plan_dual test_config_priority test_run_none test_run_resume test_resume_snapshot test_resume_first_release_snapshot test_resume_provider_remote_baseline test_resume_provider_snapshot test_resume_snapshot_guards test_delta test_gh_stub test_provider_tag test_protected_release test_delivery_guards test_ci_delivery test_notes_json test_doctor_plain"
 
 for test_name in $TESTS; do
     printf '\n▶ %s\n' "$test_name"

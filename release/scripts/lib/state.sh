@@ -317,7 +317,7 @@ print(value)
     return 0
 }
 
-state_init() { # state_init <tag> <bare> <target> <branch> <prerelease>
+state_init() { # state_init <tag> <bare> <target> <branch> <prerelease> <start-commit> <previous-tag> <tag-strategy> <pr-flow> <provider> <plan-json>
     state_require_lock || return 1
     if [ -L "$STATE_FILE" ]; then
         err "拒绝符号链接状态文件，拒绝初始化: $STATE_FILE"
@@ -338,9 +338,23 @@ state_init() { # state_init <tag> <bare> <target> <branch> <prerelease>
         }
         printf '旧状态已归档（可恢复）: %s -> %s\n' "$STATE_FILE" "$archived" >&2
     fi
-    python3 - "$STATE_FILE" "$1" "$2" "$3" "$4" "$5" "$(config_repo_slug)" "$(pwd -P)" <<'PY'
+    python3 - "$STATE_FILE" "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" "$(config_repo_slug)" "$(pwd -P)" <<'PY' || return 1
 import datetime, json, sys
-path, tag, bare, target, branch, prerelease, repo, repo_dir = sys.argv[1:9]
+path, tag, bare, target, branch, prerelease, start_commit, previous_tag, tag_strategy, pr_flow, provider, plan_raw, repo, repo_dir = sys.argv[1:15]
+try:
+    plan = json.loads(plan_raw)
+except Exception:
+    sys.exit("Invalid plan snapshot JSON")
+if not isinstance(plan, dict):
+    sys.exit("Invalid plan snapshot")
+expected = {
+    "version": tag, "target": target, "branch": branch,
+    "prerelease": prerelease == "true", "previousTag": previous_tag,
+    "analyzedHead": start_commit,
+}
+for key, value in expected.items():
+    if plan.get(key) != value:
+        sys.exit("Plan snapshot disagrees with release state: " + key)
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 data = {
     "schemaVersion": 1,
@@ -362,6 +376,12 @@ data = {
     "delta": {},
     "pr": "",
     "releaseBranch": "",
+    "startCommit": start_commit,
+    "previousTag": previous_tag,
+    "tagStrategy": tag_strategy,
+    "prFlow": pr_flow,
+    "provider": provider,
+    "plan": plan,
 }
 with open(path, "x", encoding="utf-8") as fh:
     json.dump(data, fh, ensure_ascii=False, indent=2)

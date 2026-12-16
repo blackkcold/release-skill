@@ -6,7 +6,7 @@
 #   analyze-changes.sh --sync-candidates          # 同步候选集 JSON（已发 dev、未进稳定分支）
 #
 # 输出 KEY=VALUE（--json 时输出 JSON 对象）:
-#   BASE CURRENT NEXT SUGGESTED_BUMP HAS_CONTENT TARGET
+#   BASE BASE_COMMIT CURRENT NEXT SUGGESTED_BUMP HAS_CONTENT TARGET
 #   DEV_BRANCH STABLE_BRANCH DEV_BASE STABLE_BASE SUGGESTED_STABLE_VERSION
 #   COMMITS FEAT_COUNT FIX_COUNT BREAKING_COUNT OTHER_COUNT EXPERIMENTAL_COUNT
 #   DIRTY_TRACKED DIRTY_UNTRACKED FILES_CHANGED INSERTIONS DELETIONS
@@ -29,7 +29,7 @@ Usage:
   analyze-changes.sh --sync-candidates
 
 Outputs KEY=VALUE, or a JSON object with --json:
-  BASE CURRENT NEXT SUGGESTED_BUMP HAS_CONTENT TARGET
+  BASE BASE_COMMIT CURRENT NEXT SUGGESTED_BUMP HAS_CONTENT TARGET
   DEV_BRANCH STABLE_BRANCH DEV_BASE STABLE_BASE SUGGESTED_STABLE_VERSION
   COMMITS FEAT_COUNT FIX_COUNT BREAKING_COUNT OTHER_COUNT EXPERIMENTAL_COUNT
   DIRTY_TRACKED DIRTY_UNTRACKED FILES_CHANGED INSERTIONS DELETIONS
@@ -176,12 +176,15 @@ fi
 [[ -n "$CURRENT" ]] || CURRENT="v0.0.0"
 BASE="$CURRENT"
 
+BASE_COMMIT=""
 if [[ "$BASE" == "$saved_tag" && -n "$saved_commit" ]]; then
     RANGE="$saved_commit..HEAD"
     DIFF_BASE="$saved_commit"
+    BASE_COMMIT="$saved_commit"
 elif git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null 2>&1; then
     RANGE="$BASE..HEAD"
     DIFF_BASE="$BASE"
+    BASE_COMMIT="$(git rev-parse "$BASE^{commit}")"
 else
     RANGE="HEAD"
     DIFF_BASE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -424,6 +427,7 @@ fi
 emit_kv() {
     cat <<EOF
 BASE=$BASE
+BASE_COMMIT=$BASE_COMMIT
 CURRENT=$CURRENT
 NEXT=$NEXT
 SUGGESTED_BUMP=$SUGGESTED_BUMP
@@ -451,7 +455,7 @@ EOF
 if [[ "$OUTPUT_JSON" == "true" ]]; then
     emit_kv | python3 -c '
 import json, sys
-TEXT_KEYS = {"base","current","next","suggested_bump","target","dev_branch",
+TEXT_KEYS = {"base","base_commit","current","next","suggested_bump","target","dev_branch",
              "stable_branch","dev_base","stable_base","suggested_stable_version"}
 out = {}
 for line in sys.stdin:

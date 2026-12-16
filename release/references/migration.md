@@ -1,4 +1,10 @@
-# Migration: v4.3.x → v4.4.0
+# Migration
+
+## v4.4.0 → v4.4.1
+
+No configuration or CLI changes. An unfinished release started by v4.4.0 has no frozen plan snapshot, so `resume` stops with exit `11` instead of guessing from current tags. Check what has already run, then explicitly use `--restart` to archive the old state and create a fresh plan; this does not undo remote actions. Completed v4.4.0 records and `verify` are unaffected.
+
+## v4.3.x → v4.4.0
 
 **Significant changes.** The CLI, file layout and schema version remain the same. Review existing overrides before running:
 

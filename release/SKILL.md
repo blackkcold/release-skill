@@ -4,7 +4,7 @@ description: Use when 用户要求准备或执行发版、发布 Release、bump 
 license: MIT
 compatibility: opencode, claude-code, codex, gemini-cli, macOS, Linux
 metadata:
-  version: "4.4.0"
+  version: "4.4.1"
   author: blackkcold
   repository: https://github.com/blackkcold/release-skill
   tags: "release, versioning, git, github, ci-cd, automation, delta-update"
@@ -189,7 +189,9 @@ bash scripts/release.sh resume --dry-run
 bash scripts/release.sh rollback --dry-run --version v1.2.3
 ```
 
-续跑前复核仓库、分支、版本、生成文件、构建输入、资产摘要及未完成阶段。上次调用超时，先查实际 PR、合并提交、标签和 Release，不重新从头执行。状态或锁归属不清先停，不手动删锁。`--restart` 须先核对归档范围，不撤销已发生的动作。`--update` 仅在获准后更新已有 Release 的标题或说明。先核对整批资产：只上传缺少的文件，同名 SHA-256 一致则跳过，不一致或未知停止，不重传、不覆盖。
+首次执行在取得发版锁后、发生写入前把计划保存为状态内的原子快照：上一版标签及提交锚点、基准候选、提交数、`bump` 结论和源码 HEAD。`resume` 直接读取快照，不再根据已包含本次标签的 Git 历史重新推断；预览、PR 描述和报告保持原结果。
+
+续跑前复核仓库、分支、生成文件、构建输入、资产摘要及未完成阶段；基准标签、HEAD 或快照变化时停止，不能沿用旧计划继续。缺少或损坏快照的未完成状态会明确提示，确认后只能 `--restart` 归档旧状态并重新计划；归档不撤销已发生的远端动作。已完成的历史状态与 `verify` 不受影响。上次调用超时，先查实际 PR、合并提交、标签和 Release，不重新从头执行。状态或锁归属不清先停，不手动删锁。`--update` 仅在获准后更新已有 Release 的标题或说明。先核对整批资产：只上传缺少的文件，同名 SHA-256 一致则跳过，不一致或未知停止，不重传、不覆盖。
 
 
 ## PR 流程
@@ -208,6 +210,7 @@ bash scripts/release.sh rollback --dry-run --version v1.2.3
 | 版本格式 / 未递增 | `validate-version.sh` 报错，给正确格式 |
 | 工作区不干净 | 停止，列明文件和暂存状态，交用户单独处理；不扩大忽略范围 |
 | 构建失败 | 保留状态，`resume` 续跑；不改源码 |
+| 未完成状态缺少或损坏计划快照 | 核对已执行动作后用 `--restart` 归档并重新计划；不从当前标签猜测 |
 | 上一版产物取不到 | 目标无匹配包时 `auto` 明确报完整包与原因，`always` 停止；目标已有未通过校验的包则停止并保留现场 |
 | feed 无本版版本号 | 停止，检查 feed 命令与版本注入 |
 | Release 失败 | 给原因与手动兜底命令；状态可续跑 |
