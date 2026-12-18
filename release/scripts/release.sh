@@ -1563,7 +1563,7 @@ PY
         printf '  ⚠️  更新包:  %s\n' "${FULL_REASON:-未产出差分}"
     fi
     printf '  📄 报告:   %s\n' "$report"
-    printf '  ✅ 收尾:   工作区检查通过（按项目忽略无关未跟踪文件）\n'
+    printf '  ✅ 当前工作区（未忽略项）: 检查通过；ignored 产物、其他工作树与分支同步见收尾清单\n'
     return 0
 }
 
