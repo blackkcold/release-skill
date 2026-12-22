@@ -60,6 +60,12 @@ Implemented in `scripts/lib/notes.sh` and `scripts/generate-notes.sh`.
 
 `notes_style=auto` infers from the last three GitHub Releases: bilingual, structured-cn, changelog, otherwise simple. `release_note_style` is a legacy alias. `generate-notes.sh --json` returns `{"style": "...", "body": "..."}`.
 
+## README policy hook
+
+- `readme.mode` / `readme.review_on` are core configuration; see `references/readme-and-badges.md`.
+- `readme.check_command` runs as a read-only shell command in the project root during the docs stage, **before** CHANGELOG/version-file writes; a nonzero exit stops the release and shows the last lines of output. Keep it deterministic and side-effect free; use existing project doc contract tests.
+- `product-only` validates README content (no version strings, tag-pinned release links, build codes, SHA-256 or changelog headings), rejects README in `version_files`, and skips README writes. `legacy` keeps old behavior; `auto` resolves old hardcoded READMEs to `legacy` and warns to migrate once.
+
 ## Host
 
 Implemented in `scripts/lib/host.sh`.

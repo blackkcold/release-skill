@@ -46,6 +46,11 @@ def version_targets():
 # Validate the entire batch before opening the first document for writing.
 targets = list(version_targets())
 names = [name for name, _ in targets]
+readme_cfg = data.get("readme") if isinstance(data.get("readme"), dict) else {}
+if readme_cfg.get("mode") == "product-only":
+    for path, _ in targets:
+        if os.path.basename(path.rstrip("/")).lower() == "readme.md":
+            sys.exit("readme.mode=product-only 禁止 README.md 出现在 version_files: " + path)
 if "CHANGELOG.md" in names or any(not isinstance(n, str) for n in names) or len(set(names)) != len(names):
     sys.exit("Invalid or duplicate version target; CHANGELOG.md is handled separately")
 for name in [*(path for path, _ in targets), "CHANGELOG.md"]:

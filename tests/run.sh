@@ -631,6 +631,73 @@ test_ci_delivery() {
     assert_eq "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["name"])' "$dir.gh/release-v1.0.1.json")" "v1.0.1" "approved update replaces CI placeholder"
 }
 
+test_readme_policy() {
+    local dir out rc log
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag -a v1.0.0 -m v1.0.0
+    printf 'fix\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: clean readme"
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"]}'
+
+    out="$(release "$dir" plan --json 2>/dev/null)"
+    rc=$?
+    assert_eq "$rc" "0" "readme auto plan exits 0"
+    assert_contains "$out" '"configuredMode": "auto"' "readme auto configured mode"
+    assert_contains "$out" '"mode": "product-only"' "clean README resolves product-only"
+    assert_contains "$out" '"writePolicy": "skip"' "product-only skips README writes"
+    assert_contains "$out" '"majorReviewRequired": false' "minor release skips major README review"
+
+    out="$(release "$dir" plan --json --version v2.0.0 2>/dev/null)"
+    rc=$?
+    assert_eq "$rc" "0" "readme major plan exits 0"
+    assert_contains "$out" '"majorReviewRequired": true' "major version requires README review"
+
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"],"readme":{"review_on":"never"}}'
+    out="$(release "$dir" plan --json --version v2.0.0 2>/dev/null)"
+    assert_contains "$out" '"majorReviewRequired": false' "review_on never disables major README review"
+
+    printf '\nRelease history includes v1.4.0.\n' >> "$dir/README.md"
+    git -C "$dir" add README.md
+    git -C "$dir" commit -qm "docs: legacy readme content"
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"]}'
+    out="$(release "$dir" plan --json 2>/dev/null)"
+    rc=$?
+    assert_eq "$rc" "0" "legacy readme plan exits 0"
+    assert_contains "$out" '"configuredMode": "auto"' "legacy README keeps configured auto"
+    assert_contains "$out" '"mode": "legacy"' "hardcoded version resolves legacy"
+    assert_contains "$out" '"writePolicy": "legacy"' "legacy write policy remains"
+
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"],"readme":{"mode":"product-only"}}'
+    log="$dir.log"
+    release "$dir" run --yes --through docs > "$log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 10 ]; then tail -20 "$log"; fi
+    assert_eq "$rc" "10" "product-only builtin check stops docs"
+    assert_contains "$(cat "$log")" "README product-only 规则检查失败" "builtin check explains failure"
+
+    dir="$(new_repo)"
+    seed_fixture "$dir" plain
+    commit_all "$dir" "feat: initial"
+    git -C "$dir" tag -a v1.0.0 -m v1.0.0
+    printf 'fix\n' >> "$dir/README.md"
+    commit_all "$dir" "fix: clean readme"
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"version_files":["README.md:text"],"ignore_dirty":[".release.json"],"readme":{"mode":"product-only"}}'
+    out="$(release "$dir" plan --json 2>&1)"
+    rc=$?
+    assert_eq "$rc" "10" "product-only rejects README version target"
+    assert_contains "$out" "readme.mode=product-only forbids README.md in version_files" "config explains forbidden README target"
+
+    write_config "$dir" '{"schemaVersion":1,"provider":"none","branch_model":"single","build_command":"true","pr_flow":"never","release_branch":false,"update_feed":"none","docs":["CHANGELOG.md"],"ignore_dirty":[".release.json"],"readme":{"mode":"product-only","check_command":"false"}}'
+    log="$dir.log"
+    release "$dir" run --yes --through docs > "$log" 2>&1
+    rc=$?
+    if [ "$rc" -ne 10 ]; then tail -20 "$log"; fi
+    assert_eq "$rc" "10" "README check_command failure stops docs"
+    assert_contains "$(cat "$log")" "README check_command 失败" "check_command failure reported"
+}
+
 test_notes_json() {
     local dir out
     dir="$(mktemp -d "${TMPDIR:-/tmp}/rs-notes.XXXXXX")"
@@ -651,7 +718,7 @@ test_doctor_plain() {
     assert_eq "$rc" "0" "doctor passes on a plain repo"
 }
 
-TESTS="test_shell_syntax test_help test_version_sync test_validate_version test_detect_project test_plan_single test_plan_dual test_config_priority test_run_none test_run_resume test_resume_snapshot test_resume_first_release_snapshot test_resume_provider_remote_baseline test_resume_provider_snapshot test_resume_snapshot_guards test_delta test_gh_stub test_provider_tag test_protected_release test_delivery_guards test_ci_delivery test_notes_json test_doctor_plain"
+TESTS="test_shell_syntax test_help test_version_sync test_validate_version test_detect_project test_plan_single test_plan_dual test_config_priority test_run_none test_run_resume test_resume_snapshot test_resume_first_release_snapshot test_resume_provider_remote_baseline test_resume_provider_snapshot test_resume_snapshot_guards test_delta test_gh_stub test_provider_tag test_protected_release test_delivery_guards test_ci_delivery test_readme_policy test_notes_json test_doctor_plain"
 
 for test_name in $TESTS; do
     printf '\n▶ %s\n' "$test_name"

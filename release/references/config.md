@@ -33,6 +33,9 @@ Later files override earlier ones; arrays replace, they do not merge.
 | `release_command` | `null` | project reference, not invoked by `run`; review side effects before using the project tool separately |
 | `test_command` | `null` | optional project reference, not an automatic stage; reuse applicable checks or run the approved command separately |
 | `docs` | `["CHANGELOG.md","README.md"]` | planning hints, not a commit allowlist |
+| `readme.mode` | `auto` | `auto` / `product-only` / `legacy`; `auto` resolves to `legacy` when README is in `version_files` or contains hardcoded version/tag-link/build-code/checksum/changelog patterns, otherwise `product-only`. `product-only` skips README writes and rejects README in `version_files` |
+| `readme.review_on` | `major` | `major` / `never`; major releases flag an independent README accuracy review in the plan/report |
+| `readme.check_command` | `null` | optional read-only command run in the project root during the docs stage; nonzero stops the release |
 | `version_files` | `[]` | tracked regular files in this repository, `path` or `path:kind`; kinds: `version` / `json` / `frontmatter` / `text` |
 | `changelog_format` | `keep-a-changelog` | documentation only |
 | `notes_style` | `auto` | `auto` / `simple` / `bilingual` / `changelog` / `structured-cn` |
@@ -63,6 +66,20 @@ Later files override earlier ones; arrays replace, they do not merge.
 ## Examples
 
 `version` replaces a version-only file, `json` updates the top-level `version`, `frontmatter` updates `metadata.version`, and `text` replaces an exact previous tag. Missing or unsafe targets stop the batch before writes. Use the project's own tool for build numbers, manifests or lockfiles with other formats. Keep each asset glob scoped to this release.
+
+README policy example (recommended for product-only READMEs):
+
+```json
+{
+  "readme": {
+    "mode": "product-only",
+    "review_on": "major",
+    "check_command": "python3 -m unittest scripts/tests/test_readme_assets.py scripts/tests/test_release_docs.py"
+  }
+}
+```
+
+`readme` fields are optional and fall back to the defaults above. `readme.mode=product-only` forbids `README.md` in `version_files` and skips README writes; dynamic shields release badges and generic `/releases` links need no per-release maintenance. Old hardcoded READMEs resolve as `legacy` under `auto`; migrate once with `references/readme-and-badges.md` rather than editing versions by hand. In `legacy` mode, existing `version_files` behavior is unchanged.
 
 GitHub creates a tag at release time (only where allowed):
 

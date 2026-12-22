@@ -18,6 +18,11 @@
   "release_command": null,
   "test_command": null,
   "docs": ["CHANGELOG.md", "README.md"],
+  "readme": {
+    "mode": "auto",
+    "review_on": "major",
+    "check_command": null
+  },
   "version_files": [],
   "changelog_format": "keep-a-changelog",
   "notes_style": "auto",

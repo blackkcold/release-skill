@@ -58,6 +58,10 @@ print_plan_human() {
     printf '  Host:     %s\n' "$(host_mode)"
     printf '  配置:     %s\n' "$(printf '%s' "$P_CONFIG_SOURCES" | tr '\n' ' ')"
     printf '  文档:     %s\n' "$(printf '%s' "$P_DOCS" | tr '\n' ' ')"
+    printf '  README:   %s\n' "$(readme_policy_note)"
+    if [ -n "${P_README_CHECK_CMD:-}" ]; then
+        printf '  README检查: %s\n' "$P_README_CHECK_CMD"
+    fi
     if [ "$dirty_count" -gt 0 ]; then
         printf '  已有改动（先单独处理，不并入发版提交）:\n'
         printf '%s\n' "$P_DIRTY_PATHS" | sed '/^$/d' | sed 's/^/    /'

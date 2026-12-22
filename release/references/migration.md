@@ -1,5 +1,9 @@
 # Migration
 
+## v4.4.1 → v4.5.0
+
+Optional README policy added; existing configuration files keep working. `readme.mode` defaults to `auto`: `legacy` when `README.md` is in `version_files` or contains hardcoded version/tag-link/build-code/checksum/changelog patterns, otherwise `product-only`. In `product-only`, the docs stage skips README writes, rejects README in `version_files`, validates forbidden README content, and runs optional `readme.check_command`. `readme.review_on=major` (default) adds a `majorReviewRequired` flag to plan/report so major releases first judge README accuracy; needed updates go through a separate docs PR (product wording only, no version/changelog). Legacy hardcoded READMEs should migrate once to product-only + dynamic shields release badges + generic Releases links; see `readme-and-badges.md`.
+
 ## v4.4.0 → v4.4.1
 
 No configuration or CLI changes. An unfinished release started by v4.4.0 has no frozen plan snapshot, so `resume` stops with exit `11` instead of guessing from current tags. Check what has already run, then explicitly use `--restart` to archive the old state and create a fresh plan; this does not undo remote actions. Completed v4.4.0 records and `verify` are unaffected.

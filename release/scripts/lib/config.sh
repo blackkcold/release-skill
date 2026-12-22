@@ -169,6 +169,28 @@ enum("update_feed", ["auto", "none", "sparkle", "electron", "tauri", "custom"])
 enum("delta_strategy", ["auto", "always", "off"])
 enum("host", ["auto", "opencode", "claude", "codex", "gemini", "cli"])
 
+readme = data.get("readme")
+if readme is not None:
+    if not isinstance(readme, dict):
+        errors.append("readme must be an object")
+    else:
+        if readme.get("mode") not in (None, "auto", "product-only", "legacy"):
+            errors.append("readme.mode=%r (allowed: auto, product-only, legacy)" % (readme.get("mode"),))
+        if readme.get("review_on") not in (None, "major", "never"):
+            errors.append("readme.review_on=%r (allowed: major, never)" % (readme.get("review_on"),))
+        check = readme.get("check_command")
+        if check is not None and not isinstance(check, str):
+            errors.append("readme.check_command must be a string or null")
+        if readme.get("mode") == "product-only":
+            for entry in data.get("version_files") or []:
+                path = entry.get("path") if isinstance(entry, dict) else entry
+                if isinstance(path, str):
+                    base, sep, kind = path.rpartition(":")
+                    if sep and kind in ("version", "json", "frontmatter", "text"):
+                        path = base
+                if isinstance(path, str) and os.path.basename(path.rstrip("/")).lower() == "readme.md":
+                    errors.append("readme.mode=product-only forbids README.md in version_files: %s" % path)
+
 for key in ("docs", "version_files", "experimental_paths", "experimental_keywords", "ignore_dirty"):
     value = data.get(key)
     if value is not None and not isinstance(value, list):
