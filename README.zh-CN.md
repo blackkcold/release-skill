@@ -6,11 +6,11 @@
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
-[![Version](https://img.shields.io/badge/version-4.4.1-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.5.0-blue)](CHANGELOG.md)
 
 面向 AI 编码 Agent 的通用发版技能。按项目约定分析变更、更新版本和 CHANGELOG、提交、构建、生成自更新包、打标签、发布及验证。
 
-**v4.4 系列有较大变更。** 升级前请核对 [CI 职责、标签创建方式和旧版续跑限制](release/references/migration.md)。
+**v4.5.0 新增 README 策略。** 可使用 product-only README + 动态徽章与可选只读检查；旧配置继续兼容。升级前请核对 [README 与徽章策略](release/references/readme-and-badges.md) 和 [迁移说明](release/references/migration.md)。
 
 兼容 OpenCode、Claude Code、Codex、Gemini CLI，以及任何能执行 shell 的 Agent。
 
@@ -22,6 +22,7 @@
 - **双轨** — develop 预发布（`vX.Y.Z-dev.N`）与 main 稳定版；stable 只接收已验收的 `cherry-pick -x`。
 - **差分优先** — 构建前先把上一版产物就位；退回完整包必须写明原因。
 - **可续跑** — 状态文件在仓库外，阶段跟踪 + 目录锁 + 幂等 tag/Release/资产。
+- **README 免维护** — product-only README 发版时跳过版本修改，运行内置规则与项目只读检查；major 版本标记独立准确性审查。
 - **可验证** — 发版后检查 tag 指向、资产 sha256、feed 版本、差分存在性。
 
 ## 安装
@@ -109,9 +110,10 @@ Config      .release.json → release.config.json → XDG 全局 → 旧路径 �
 
 - `config.md` — 全部字段与默认值
 - `adapters.md` — provider / build / feed / notes / host 契约
+- `readme-and-badges.md` — product-only README 策略、动态徽章与旧式迁移
 - `delta.md` — seed、check、Sparkle / Electron
 - `troubleshooting.md` — doctor、退出码、resume、rollback
-- `migration.md` — v4.4 升级注意与历史兼容
+- `migration.md` — v4.5 升级注意与历史兼容
 
 ## 差分更新
 

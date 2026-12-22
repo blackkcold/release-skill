@@ -24,6 +24,15 @@
     "release_command": { "type": ["string", "null"] },
     "test_command": { "type": ["string", "null"] },
     "docs": { "type": "array", "items": { "type": "string" } },
+    "readme": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["auto", "product-only", "legacy"] },
+        "review_on": { "type": "string", "enum": ["major", "never"] },
+        "check_command": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
     "version_files": {
       "type": "array",
       "items": {

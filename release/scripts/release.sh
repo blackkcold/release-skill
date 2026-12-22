@@ -18,6 +18,7 @@ RS_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$SCRIPT_DIR/lib/feed.sh"
 . "$SCRIPT_DIR/lib/notes.sh"
 . "$SCRIPT_DIR/lib/docs.sh"
+. "$SCRIPT_DIR/lib/readme.sh"
 . "$SCRIPT_DIR/lib/host.sh"
 
 CMD=""
@@ -512,6 +513,8 @@ compute_plan() {
         P_PRERELEASE_LABEL="正式 Release"
     fi
 
+    readme_plan_fields
+
     P_IGNORES="$(cfg_list ignore_dirty)"
     local status
     status="$(git status --porcelain)" || die 11 "无法核实工作区状态"
@@ -585,6 +588,7 @@ plan_json() {
     export P_COMMITS P_DIRTY_TRACKED P_DIRTY_UNTRACKED P_DIRTY_PATHS P_HAS_CONTENT
     export P_DOCS P_BUILD_CMD P_FEED_KIND P_FEED_CMD P_DELTA_EXPECTATION P_FULL_REASON
     export P_PRERELEASE P_CONFIG_SOURCES P_SUMMARY PROVIDER REPO_SLUG P_PROJECT_TYPE P_PR_FLOW P_TAG_STRATEGY
+    export P_README_CONFIG_MODE P_README_MODE P_README_WRITE_POLICY P_README_REVIEW_ON P_README_REVIEW_REQUIRED P_README_CHECK_CMD
     python3 - <<'PY'
 import json, os
 
@@ -606,6 +610,14 @@ plan = {
         "files": lines("P_DIRTY_PATHS"),
     },
     "docs": lines("P_DOCS"),
+    "readme": {
+        "configuredMode": os.environ.get("P_README_CONFIG_MODE", ""),
+        "mode": os.environ.get("P_README_MODE", ""),
+        "writePolicy": os.environ.get("P_README_WRITE_POLICY", ""),
+        "reviewOn": os.environ.get("P_README_REVIEW_ON", ""),
+        "majorReviewRequired": os.environ.get("P_README_REVIEW_REQUIRED", "false") == "true",
+        "checkCommand": os.environ.get("P_README_CHECK_CMD", ""),
+    },
     "versionFiles": config.get("version_files", []),
     "prFlow": os.environ["P_PR_FLOW"],
     "tagStrategy": os.environ["P_TAG_STRATEGY"],
@@ -895,6 +907,9 @@ stage_docs() {
         [ -n "$(filter_status "$status" "$P_IGNORES")" ]; then
         err "已有未提交内容，停止更新发版文档；请先单独核对处理"
         return 11
+    fi
+    if ! readme_run_checks; then
+        return 10
     fi
     if out="$(docs_update "$P_VERSION" "$P_VERSION_BARE" "$P_PREV" 2>&1)"; then
         rc=0
@@ -1514,6 +1529,7 @@ stage_report() {
     export P_VERSION P_VERSION_BARE P_TARGET P_BRANCH P_PREV P_BUMP
     export P_FEED_KIND DELTA_KIND DELTA_READY FULL_REASON PROVIDER REPO_SLUG
     export P_RELEASE_TITLE P_NOTES_FILE P_RELEASE_URL REPORT_FILE P_TAG_STRATEGY
+    export P_README_CONFIG_MODE P_README_MODE P_README_WRITE_POLICY P_README_REVIEW_ON P_README_REVIEW_REQUIRED P_README_CHECK_CMD
     export P_RELEASE_COMMIT
     P_RELEASE_COMMIT="$(state_read releaseCommit)" || return 11
     REPORT_FILE="$report"
@@ -1534,6 +1550,14 @@ report = {
     "notesFile": os.environ.get("P_NOTES_FILE", ""),
     "releaseUrl": os.environ.get("P_RELEASE_URL", ""),
     "feed": os.environ.get("P_FEED_KIND", "none"),
+    "readme": {
+        "configuredMode": os.environ.get("P_README_CONFIG_MODE", ""),
+        "mode": os.environ.get("P_README_MODE", ""),
+        "writePolicy": os.environ.get("P_README_WRITE_POLICY", ""),
+        "reviewOn": os.environ.get("P_README_REVIEW_ON", ""),
+        "majorReviewRequired": os.environ.get("P_README_REVIEW_REQUIRED", "false") == "true",
+        "checkCommand": os.environ.get("P_README_CHECK_CMD", ""),
+    },
     "delta": {
         "kind": os.environ.get("DELTA_KIND", "none"),
         "ready": os.environ.get("DELTA_READY", "false") == "true",
@@ -1562,6 +1586,7 @@ PY
     else
         printf '  ⚠️  更新包:  %s\n' "${FULL_REASON:-未产出差分}"
     fi
+    printf '  README:   %s\n' "$(readme_policy_note)"
     printf '  📄 报告:   %s\n' "$report"
     printf '  ✅ 当前工作区（未忽略项）: 检查通过；ignored 产物、其他工作树与分支同步见收尾清单\n'
     return 0

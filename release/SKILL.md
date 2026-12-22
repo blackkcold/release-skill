@@ -4,7 +4,7 @@ description: Use when 用户要求准备或执行发版、发布 Release、bump 
 license: MIT
 compatibility: opencode, claude-code, codex, gemini-cli, macOS, Linux
 metadata:
-  version: "4.4.1"
+  version: "4.5.0"
   author: blackkcold
   repository: https://github.com/blackkcold/release-skill
   tags: "release, versioning, git, github, ci-cd, automation, delta-update"
@@ -32,6 +32,7 @@ metadata:
 7. **单一版本源** — 以项目约定为准。先列清对外版本、独立构建号、清单、锁文件、更新源和变更说明。只有发布本 Skill 时才以 `release/VERSION` 为准，同步 `metadata.version`、plugin.json、CHANGELOG 与 tag。
 8. **对外数字只取线上产物** — 体积、哈希、构建号、最低系统版本等面向用户的数字，必须从已发布资产下载后计算，或读 CI 构建日志。本地构建目录常有残留，产物与干净构建不一致。注意：`verify` 只比对「本地产物 ↔ 远端 digest」，属等价校验，不证明文档里的数字取自线上产物。
 9. **输入缺失必须显式说明** — 以「上一个 tag / 上一版产物 / 构建号文件」为输入的判断，输入不存在时必须在 Gate 1 计划页写明「该项无输入，未校验」及原因，不得当作通过。这是 Agent 必须遵守的约定，脚本本身不计算闸门状态；项目自有 CI 闸门应各自输出 PASS / FAIL / SKIP，SKIP 必须在 Gate 1 披露。
+10. **README 免维护优先** — 普通发版不向 README 写入版本号、更新日志、SHA、构建号或发版说明；优先使用 shields 动态 release 徽章与通用 Releases 链接。`readme.mode=product-only`（或 `auto` 解析为产品型）时，docs 阶段跳过 README 修改、拒绝 README 出现在 `version_files`，并运行内置规则与可选 `readme.check_command`。major 升级（`bump=major` 或主版本号上涨，且 `readme.review_on=major`）必须在 Gate 1 先独立判断 README 是否仍准确，并在报告中记录结论；需要更新时走独立 docs PR，只改产品说明。旧式硬编码 README 按 `references/readme-and-badges.md` 一次性迁移，不在每次发版手改。
 
 
 ## 入口
@@ -74,6 +75,9 @@ bash <skill>/scripts/release.sh <command> [options]
 
 `docs → commit → clean` 只处理本次生成的变更。若已有用户改动，先列出并停下，不暂存、不清理。用 `run --through clean` 可停在第一次推送前；这仍会写文件、提交并可能切换分支，不是预演。核对计划与权限后才开始执行。
 
+- README 默认免维护：docs 阶段只更新 CHANGELOG/version_files；`product-only` README 跳过版本改动，旧式硬编码 README（含写死版本、静态 tag 链接、构建号、SHA-256 或更新日志）会被 `auto` 识别为 `legacy`，先按 `references/readme-and-badges.md` 迁移，不要继续手改。
+- major 升级必须在 Gate 1 先独立判断 README 是否仍准确（功能、安装、兼容性、链接、截图），再决定是否需要独立 docs PR；不需要时也在报告中记录 `major review: no change`。
+
 ### 3. 执行发行
 
 1. 需要 PR 时才推发版分支并创建或复用对应 PR。无需 PR 时先完成本地准备，之后只同步一次目标分支。`--through pr` 不授权合并。
@@ -101,13 +105,14 @@ Agent 调用 `release.sh plan --json`，渲染：
 - 上一版 → 本次版本，bump 理由（BREAKING / feat / 其余）
 - 提交数、待提交文件（逐条）、`ignore_dirty` 排除项
 - 构建命令、feed 类型、差分预期或完整包原因
+- README 策略（`readme`：mode、writePolicy、`majorReviewRequired`、可选 check_command）；major 审查需要时先完成独立判断
 - PR 流程、标签策略、CI 实际职责、Release 标题与格式、所需资产及各自负责方
 
 计划确认不授权提交、上传或发布。核对 Gate 2 后才可在已授权范围内执行；`--yes` 不能代替确认。
 
 ### Gate 2 — 执行范围
 
-列明仓库、分支、版本、文档、提交、构建与签名、联网取件、推送、PR 创建、PR 合并、tag、Release 和资产清单。逐项核对，尤其不能从创建 PR 推断获准合并。可以在同一次确认中列明所有动作；缺少其中任何必要授权时只给计划。`--skip-release` 不代表不会提交、合并或推送。
+列明仓库、分支、版本、文档、提交、构建与签名、联网取件、推送、PR 创建、PR 合并、tag、Release 和资产清单。逐项核对，尤其不能从创建 PR 推断获准合并。README 策略为 product-only 时不列 README 修改；major 审查判定需要更新时，单独列明 docs PR。可以在同一次确认中列明所有动作；缺少其中任何必要授权时只给计划。`--skip-release` 不代表不会提交、合并或推送。
 
 
 ## 配置
@@ -135,7 +140,19 @@ Agent 调用 `release.sh plan --json`，渲染：
 }
 ```
 
-完整字段、默认值、兼容字段见 `references/config.md`；适配器契约见 `references/adapters.md`。
+完整字段、默认值、兼容字段见 `references/config.md`；适配器契约见 `references/adapters.md`；README 与徽章策略见 `references/readme-and-badges.md`。
+
+README 策略配置示例：
+
+```json
+{
+  "readme": {
+    "mode": "product-only",
+    "review_on": "major",
+    "check_command": "python3 -m unittest scripts/tests/test_readme_assets.py scripts/tests/test_release_docs.py"
+  }
+}
+```
 
 ### 目标线
 
@@ -225,6 +242,7 @@ bash scripts/release.sh rollback --dry-run --version v1.2.3
 | 上一版 tag 解析异常 | `git describe` 只返回祖先 tag；结果与任何 version 文件/上一次 Release 不一致时，必须在 Gate 1 写明实际解析值，不得静默采用 |
 | 远端资产无 digest | 发布时同名即停；只读核查只能确认存在，内容未验证，不判通过 |
 | 部署报资产缺失但上传成功 | 先只读复查清单与摘要；不重复上传或重新部署 |
+| README product-only 规则或 check_command 失败 | docs 阶段停止；修正 README 或按 `readme-and-badges.md` 迁移，不写入版本号/更新日志 |
 
 
 ## 发布事实核对
@@ -245,10 +263,11 @@ bash scripts/release.sh rollback --dry-run --version v1.2.3
 
 - `references/config.md` — 全部字段、默认值、配置优先级、兼容字段
 - `references/adapters.md` — provider / build / feed / notes / host 契约与扩展方式
+- `references/readme-and-badges.md` — README 免维护策略、动态徽章规则、major README 审查、旧式 README 迁移
 - `references/delta.md` — 差分产物、校验、Sparkle / Electron 细节
 - `references/troubleshooting.md` — doctor 检查项、退出码、resume / rollback
-- `references/migration.md` — v4.4 升级注意与历史兼容
+- `references/migration.md` — v4.5 升级注意与历史兼容
 
 ## 输出
 
-优先渲染「发版计划页」与「发版报告页」；文本只留结论。报告含：两条线结果、tag/Release 链接、差分数量与节省比例（或完整包原因）、cherry-pick 清单、发版后收尾（当前工作区 tracked/untracked/ignored、本地/远端分支同步、其他工作树、可清理项清单；每项含路径/大小/归属/恢复方式）。未实际清理或同步时明确写「未执行」，不得把脚本的「收尾通过」写成工作区已干净。
+优先渲染「发版计划页」与「发版报告页」；文本只留结论。报告含：两条线结果、tag/Release 链接、差分数量与节省比例（或完整包原因）、cherry-pick 清单、README 策略与 major 审查结果（`product-only` / `legacy`、是否需要更新、是否已检查）、发版后收尾（当前工作区 tracked/untracked/ignored、本地/远端分支同步、其他工作树、可清理项清单；每项含路径/大小/归属/恢复方式）。未实际清理或同步时明确写「未执行」，不得把脚本的「收尾通过」写成工作区已干净。

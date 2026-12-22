@@ -4,6 +4,19 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [v4.5.0] - 2026-12-22
+
+### Added
+
+- README policy: `readme.mode` (`auto` / `product-only` / `legacy`), `readme.review_on` (`major` / `never`), and optional read-only `readme.check_command`.
+- `product-only` skips README writes during the docs stage, rejects README in `version_files`, checks for hardcoded version/tag-link/build-code/checksum/changelog patterns, and supports project-specific contract checks.
+- Plan and report expose the resolved README mode, write policy, review requirement and check command; major releases flag an independent README accuracy review.
+- Added `references/readme-and-badges.md` covering dynamic shields badges, generic Releases links and one-time legacy README migration.
+
+### Migration
+
+- Existing configurations keep working. In `auto`, a README becomes `legacy` when it is a version target or contains hardcoded release content; otherwise it resolves to `product-only`. See `release/references/migration.md`.
+
 ## [v4.4.1] - 2026-12-16
 
 ### Fixed
