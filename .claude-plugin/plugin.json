@@ -4,7 +4,7 @@
   "description": "Universal release automation for AI coding agents: versioning, CHANGELOG, build, delta updates, GitHub Releases, resume and verify.",
   "author": "blackkcold",
   "repository": "https://github.com/blackkcold/release-skill",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.0",
   "skills": [
     {
       "name": "release",

@@ -1,7 +1,7 @@
 ---
 name: release
 description: Use when 用户要求准备或执行发版、发布 Release、bump version、同步 main、失败续跑、回滚预演或核对自更新差分、appcast、blockmap。
-license: MIT
+license: LicenseRef-MITNC-1.0 (see LICENSE)
 compatibility: opencode, claude-code, codex, gemini-cli, macOS, Linux
 metadata:
   version: "4.5.0"
