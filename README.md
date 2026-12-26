@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/blackkcold/release-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/blackkcold/release-skill/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/blackkcold/release-skill)](https://github.com/blackkcold/release-skill/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
 [![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
@@ -185,4 +185,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT
+[MITNC-1.0 (MIT + NO CLAUDE)](LICENSE). This is a source-available license, not an OSI-approved open-source license. It applies to project-owned material in the current source; earlier grants remain in effect for the versions previously received under them. Third-party materials retain their own terms.
