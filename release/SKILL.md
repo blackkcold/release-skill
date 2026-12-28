@@ -1,8 +1,8 @@
 ---
 name: release
-description: Use when 用户要求准备或执行发版、发布 Release、bump version、同步 main、失败续跑、回滚预演或核对自更新差分、appcast、blockmap。
+description: "Plan, execute or verify safe software releases for shell-capable agents: SemVer bump, changelog, GitHub Release, Sparkle/appcast/blockmap delta updates, resume interrupted publishing, and rollback previews. Use for 发版、发布 Release、版本升级、同步 main、差分更新、失败续跑和发布验收。Respect required approvals; plan is read-only."
 license: LicenseRef-MITNC-1.0 (see LICENSE)
-compatibility: opencode, claude-code, codex, gemini-cli, macOS, Linux
+compatibility: opencode, codex, gemini-cli, macOS, Linux; use subject to LICENSE
 metadata:
   version: "4.5.0"
   author: blackkcold

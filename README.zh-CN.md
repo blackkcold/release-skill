@@ -5,14 +5,21 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
-[![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
 [![Version](https://img.shields.io/badge/version-4.5.0-blue)](CHANGELOG.md)
 
 面向 AI 编码 Agent 的通用发版技能。按项目约定分析变更、更新版本和 CHANGELOG、提交、构建、生成自更新包、打标签、发布及验证。
 
 **v4.5.0 新增 README 策略。** 可使用 product-only README + 动态徽章与可选只读检查；旧配置继续兼容。升级前请核对 [README 与徽章策略](release/references/readme-and-badges.md) 和 [迁移说明](release/references/migration.md)。
 
-兼容 OpenCode、Claude Code、Codex、Gemini CLI，以及任何能执行 shell 的 Agent。
+支持已文档化的 OpenCode、Codex 接入，以及 Gemini CLI 等兼容技能格式的宿主；具体使用仍受[当前许可证](LICENSE)约束，格式兼容不代表授权。
+
+## 适用场景
+
+- 要更新 SemVer、CHANGELOG 并拟定 GitHub Release，但暂不发布：先运行只读 `plan --json`。
+- 要给 macOS Sparkle 应用或其他支持的程序准备更新源和差分包：先核对构建和更新配置，再获得发布授权。
+- 发版中断后希望续跑，而不是重复提交、推送和上传：核对状态后授权 `resume`，并用 `verify` 检查 tag、产物及更新源。
+
+Agent 可先预览 [release/SKILL.md](release/SKILL.md)，也可用支持 Agent Skills 的 GitHub CLI 执行 `gh skill preview blackkcold/release-skill release`（只读，不安装或发布）。这不是远程 MCP 服务，也不提供签名密钥。
 
 ## 它解决什么
 
@@ -31,19 +38,11 @@
 git clone https://github.com/blackkcold/release-skill.git
 cd release-skill
 ./install.sh                 # OpenCode（默认）
-./install.sh --host claude   # Claude Code
 ./install.sh --host codex    # Codex
 ./install.sh --dir ~/.config/opencode/skills/release
 ```
 
 安装器会把 `release/` 复制到宿主技能目录，并把旧安装备份到 `${XDG_CONFIG_HOME:-~/.config}/opencode/backups/release/<timestamp>/`。
-
-Claude Code 插件市场：
-
-```bash
-/plugin marketplace add blackkcold/release-skill
-/plugin install release@blackkcold-release-skill
-```
 
 ## 命令
 

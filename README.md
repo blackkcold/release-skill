@@ -5,14 +5,21 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
 [![Agent Skills 2.0](https://img.shields.io/badge/Agent%20Skills-2.0-blue)](https://agentskills.io)
 [![OpenCode](https://img.shields.io/badge/OpenCode-ready-green)](https://opencode.ai)
-[![Claude Code](https://img.shields.io/badge/Claude%20Code-ready-purple)](https://code.claude.com)
 [![Version](https://img.shields.io/badge/version-4.5.0-blue)](CHANGELOG.md)
 
 Universal release automation for AI coding agents. One workflow for versioning, CHANGELOG, commit, build, update feeds and deltas, tags, GitHub Release and verification.
 
 **v4.5.0 adds README policy.** Use product-only READMEs with dynamic badges and optional read-only checks; existing configs keep working. Check [README and badge policy](release/references/readme-and-badges.md) and [migration notes](release/references/migration.md) before upgrading.
 
-Works with OpenCode, Claude Code, Codex, Gemini CLI, and any agent that can run shell commands.
+Works with documented OpenCode and Codex installations, Gemini CLI and other compatible skill hosts, subject to the [current license](LICENSE). Format compatibility does not grant usage rights.
+
+## When to use it
+
+- "Prepare a GitHub release with a SemVer bump and changelog, but do not publish yet." Start with the read-only `plan --json` workflow.
+- "Ship a macOS Sparkle or other supported app update with an appropriate update feed and delta." Review the build and feed configuration before authorizing publication.
+- "Resume an interrupted release without repeating completed stages; verify the tag and downloaded assets." Use `resume` only with authorization; inspect `verify` and the rollback preview.
+
+Agents can preview [release/SKILL.md](release/SKILL.md) before installation. The skill is executable instructions for a local shell-capable agent, not a remote MCP service or a signing-key provider.
 
 ## What it does
 
@@ -27,20 +34,12 @@ Works with OpenCode, Claude Code, Codex, Gemini CLI, and any agent that can run 
 
 ## Install
 
-### Claude Code plugin marketplace
-
-```bash
-/plugin marketplace add blackkcold/release-skill
-/plugin install release@blackkcold-release-skill
-```
-
 ### Manual (any agent)
 
 ```bash
 git clone https://github.com/blackkcold/release-skill.git
 cd release-skill
 ./install.sh                 # OpenCode (default)
-./install.sh --host claude   # Claude Code
 ./install.sh --host codex    # Codex
 ./install.sh --dir ~/.config/opencode/skills/release
 ```
@@ -49,7 +48,7 @@ The installer copies `release/` into the host skills directory and backs up an e
 
 ### Other tools
 
-Copy the `release/` directory to the tool's skills directory. The entry point is `release/SKILL.md`.
+Copy the `release/` directory to the tool's skills directory. The entry point is [`release/SKILL.md`](release/SKILL.md). A supported GitHub CLI can preview the instructions without installing or running the skill: `gh skill preview blackkcold/release-skill release`.
 
 ## Commands
 
